@@ -6,7 +6,8 @@ from dotenv import load_dotenv
 load_dotenv()
 
 # Switch between local and EC2 depending on whether EC2 is running
-API_URL = os.getenv("API_URL", "http://localhost:8000")
+#API_URL = os.getenv("API_URL", "http://localhost:8000")
+API_URL = os.getenv("API_URL", "http://18.216.128.27:8000")
 
 st.set_page_config(
     page_title="Financial Document Q&A",
