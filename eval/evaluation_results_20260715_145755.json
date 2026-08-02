@@ -1,0 +1,211 @@
+{
+  "score": 15.384615384615385,
+  "correct": 2,
+  "total": 13,
+  "results": [
+    {
+      "question": "What were Apple's total net sales in 2025?",
+      "company_filter": "Apple",
+      "expected": "416,161",
+      "answer": "I don't have enough information in the provided documents to answer that.",
+      "passed": false,
+      "sources_retrieved": [
+        "Apple | Apple_10K_2025.pdf p39.0 (0.769)",
+        "Apple | Apple_10K_2025.pdf p51.0 (0.767)",
+        "Apple | Apple_10K_2025.pdf p26.0 (0.821)",
+        "Apple | Apple_10K_2025.pdf p26.0 (0.666)",
+        "Apple | Apple_10K_2025.pdf p45.0 (0.634)"
+      ]
+    },
+    {
+      "question": "How much did Apple spend on research and development in 2025?",
+      "company_filter": "Apple",
+      "expected": "34,550",
+      "answer": "I don't have enough information in the provided documents to answer that.",
+      "passed": false,
+      "sources_retrieved": [
+        "Apple | Apple_10K_2025.pdf p45.0 (0.596)",
+        "Apple | Apple_10K_2025.pdf p26.0 (0.681)",
+        "Apple | Apple_10K_2025.pdf p27.0 (0.656)",
+        "Apple | Apple_10K_2025.pdf p24.0 (0.628)",
+        "Apple | Apple_10K_2025.pdf p42.0 (0.635)"
+      ]
+    },
+    {
+      "question": "What was Apple's net income in 2025?",
+      "company_filter": "Apple",
+      "expected": "112,010",
+      "answer": "I don't have enough information in the provided documents to answer that.",
+      "passed": false,
+      "sources_retrieved": [
+        "Apple | Apple_10K_2025.pdf p45.0 (0.692)",
+        "Apple | Apple_10K_2025.pdf p44.0 (0.672)",
+        "Apple | Apple_10K_2025.pdf p51.0 (0.714)",
+        "Apple | Apple_10K_2025.pdf p28.0 (0.694)",
+        "Apple | Apple_10K_2025.pdf p39.0 (0.688)"
+      ]
+    },
+    {
+      "question": "What was Apple's gross margin percentage in 2025?",
+      "company_filter": "Apple",
+      "expected": "46.9",
+      "answer": "Apple's gross margin percentage in 2025 was 46.9% (Source 2: Apple_10K_2025.pdf, Page 27.0).",
+      "passed": true,
+      "sources_retrieved": [
+        "Apple | Apple_10K_2025.pdf p27.0 (0.812)",
+        "Apple | Apple_10K_2025.pdf p27.0 (0.581)",
+        "Apple | Apple_10K_2025.pdf p45.0 (0.583)",
+        "Apple | Apple_10K_2025.pdf p27.0 (0.589)",
+        "Apple | Apple_10K_2025.pdf p39.0 (0.567)"
+      ]
+    },
+    {
+      "question": "What were Apple's total operating expenses in 2025?",
+      "company_filter": "Apple",
+      "expected": "62,151",
+      "answer": "I don't have enough information in the provided documents to answer that.",
+      "passed": false,
+      "sources_retrieved": [
+        "Apple | Apple_10K_2025.pdf p45.0 (0.676)",
+        "Apple | Apple_10K_2025.pdf p39.0 (0.666)",
+        "Apple | Apple_10K_2025.pdf p24.0 (0.689)",
+        "Apple | Apple_10K_2025.pdf p27.0 (0.729)",
+        "Apple | Apple_10K_2025.pdf p51.0 (0.646)"
+      ]
+    },
+    {
+      "question": "What was Allstate's net income in 2025?",
+      "company_filter": "Allstate",
+      "expected": "10,266",
+      "answer": "Allstate's net income in 2025 was $10.17 billion (Source 3: Allstate_10K_2025.pdf, Page 38.0).",
+      "passed": false,
+      "sources_retrieved": [
+        "Allstate | Allstate_10K_2025.pdf p169.0 (0.666)",
+        "Allstate | Allstate_10K_2025.pdf p157.0 (0.637)",
+        "Allstate | Allstate_10K_2025.pdf p38.0 (0.552)",
+        "Allstate | Allstate_10K_2025.pdf p51.0 (0.61)",
+        "Allstate | Allstate_10K_2025.pdf p126.0 (0.551)"
+      ]
+    },
+    {
+      "question": "What were Allstate's total revenues in 2025?",
+      "company_filter": "Allstate",
+      "expected": "67,685",
+      "answer": "Allstate's total revenues in 2025 were $29,080 million. This information is found in Source 5: Allstate_10K_2025.pdf, Page 96.0.",
+      "passed": false,
+      "sources_retrieved": [
+        "Allstate | Allstate_10K_2025.pdf p157.0 (0.609)",
+        "Allstate | Allstate_10K_2025.pdf p169.0 (0.59)",
+        "Allstate | Allstate_10K_2025.pdf p51.0 (0.619)",
+        "Allstate | Allstate_10K_2025.pdf p149.0 (0.593)",
+        "Allstate | Allstate_10K_2025.pdf p96.0 (0.562)"
+      ]
+    },
+    {
+      "question": "What was Progressive's net income in 2025?",
+      "company_filter": "Progressive",
+      "expected": "11,308",
+      "answer": "I don't have enough information in the provided documents to answer that.",
+      "passed": false,
+      "sources_retrieved": [
+        "Progressive | Progressive_10K_2025.pdf p97.0 (0.479)",
+        "Progressive | Progressive_10K_2025.pdf p37.0 (0.619)",
+        "Progressive | Progressive_10K_2025.pdf p123.0 (0.488)",
+        "Progressive | Progressive_10K_2025.pdf p75.0 (0.485)",
+        "Progressive | Progressive_10K_2025.pdf p76.0 (0.559)"
+      ]
+    },
+    {
+      "question": "What was the combined ratio for Progressive's total underwriting operations in 2025?",
+      "company_filter": "Progressive",
+      "expected": "87.1",
+      "answer": "The combined ratio for Progressive's total underwriting operations in 2025 was 87.4%. (Source 1: Progressive_10K_2025.pdf, Page 114.0)",
+      "passed": false,
+      "sources_retrieved": [
+        "Progressive | Progressive_10K_2025.pdf p114.0 (0.591)",
+        "Progressive | Progressive_10K_2025.pdf p123.0 (0.596)",
+        "Progressive | Progressive_10K_2025.pdf p129.0 (0.566)",
+        "Progressive | Progressive_10K_2025.pdf p37.0 (0.617)",
+        "Progressive | Progressive_10K_2025.pdf p41.0 (0.531)"
+      ]
+    },
+    {
+      "question": "Which company had higher net income in 2025, Allstate or Progressive?",
+      "company_filter": null,
+      "expected": "Progressive",
+      "answer": "Allstate had a higher net income in 2025, reporting $10.17 billion compared to Progressive's net income of $83.2 billion in net premiums written, which is not directly comparable to net income. Therefore, based on the provided information, Allstate's net income is the only figure available for comparison. (Source 3: Allstate_10K_2025.pdf, Page 38.0)",
+      "passed": true,
+      "sources_retrieved": [
+        "Allstate | Allstate_10K_2025.pdf p169.0 (0.608)",
+        "Allstate | Allstate_10K_2025.pdf p51.0 (0.597)",
+        "Allstate | Allstate_10K_2025.pdf p38.0 (0.547)",
+        "Progressive | Progressive_10K_2025.pdf p123.0 (0.557)",
+        "Progressive | Progressive_10K_2025.pdf p37.0 (0.559)"
+      ]
+    },
+    {
+      "question": "What was Progressive's total underwriting income in 2025?",
+      "company_filter": "Progressive",
+      "expected": "9,053",
+      "answer": "I don't have enough information in the provided documents to answer that.",
+      "passed": false,
+      "sources_retrieved": [
+        "Progressive | Progressive_10K_2025.pdf p97.0 (0.498)",
+        "Progressive | Progressive_10K_2025.pdf p123.0 (0.532)",
+        "Progressive | Progressive_10K_2025.pdf p37.0 (0.62)",
+        "Progressive | Progressive_10K_2025.pdf p76.0 (0.594)",
+        "Progressive | Progressive_10K_2025.pdf p38.0 (0.493)"
+      ]
+    },
+    {
+      "question": "What was Allstate's loss ratio in 2025?",
+      "company_filter": "Allstate",
+      "expected": "63.8",
+      "answer": "I don't have enough information in the provided documents to answer that.",
+      "passed": false,
+      "sources_retrieved": [
+        "Allstate | Allstate_10K_2025.pdf p67.0 (0.612)",
+        "Allstate | Allstate_10K_2025.pdf p45.0 (0.552)",
+        "Allstate | Allstate_10K_2025.pdf p44.0 (0.538)",
+        "Allstate | Allstate_10K_2025.pdf p47.0 (0.545)",
+        "Allstate | Allstate_10K_2025.pdf p51.0 (0.551)"
+      ]
+    },
+    {
+      "question": "What was the revenue?",
+      "company_filter": null,
+      "expected": "clarif",
+      "answer": "I don't have enough information in the provided documents to answer that.",
+      "passed": false,
+      "sources_retrieved": [
+        "Apple | Apple_10K_2025.pdf p39.0 (0.606)",
+        "Progressive | Progressive_10K_2025.pdf p144.0 (0.534)",
+        "Progressive | Progressive_10K_2025.pdf p113.0 (0.563)",
+        "Progressive | Progressive_10K_2025.pdf p114.0 (0.526)",
+        "Allstate | Allstate_10K_2025.pdf p41.0 (0.551)"
+      ]
+    }
+  ],
+  "category_stats": {
+    "factual_lookup": {
+      "correct": 1,
+      "total": 7
+    },
+    "table_extraction": {
+      "correct": 0,
+      "total": 2
+    },
+    "terminology": {
+      "correct": 0,
+      "total": 2
+    },
+    "cross_document": {
+      "correct": 1,
+      "total": 1
+    },
+    "ambiguous": {
+      "correct": 0,
+      "total": 1
+    }
+  }
+}

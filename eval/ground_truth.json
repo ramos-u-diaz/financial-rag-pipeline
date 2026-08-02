@@ -1,62 +1,93 @@
 [
     {
+        "category" : "factual_lookup", 
         "question": "What were Apple's total net sales in 2025?",
         "expected_answer": "416,161",
         "notes": "Total net sales were $416,161 million for fiscal year 2025",
         "company": "Apple"
     },
     {
+        "category" : "factual_lookup", 
         "question": "How much did Apple spend on research and development in 2025?",
         "expected_answer": "34,550",
         "notes": "R&D expenses were $34,550 million",
         "company": "Apple"
     },
     {
+        "category" : "factual_lookup", 
         "question": "What was Apple's net income in 2025?",
         "expected_answer": "112,010",
         "notes": "Net income was $112,010 million",
         "company": "Apple"
     },
     {
+        "category" : "factual_lookup", 
         "question": "What was Apple's gross margin percentage in 2025?",
         "expected_answer": "46.9",
         "notes": "Gross margin percentage was 46.9%",
         "company": "Apple"
     },
     {
+        "category" : "factual_lookup", 
         "question": "What were Apple's total operating expenses in 2025?",
         "expected_answer": "62,151",
         "notes": "Total operating expenses were $62,151 million",
         "company": "Apple"
     },
     {
+        "category" : "factual_lookup", 
         "question": "What was Allstate's net income in 2025?",
         "expected_answer": "10,266",
         "notes": "Net income was $10,266 million",
         "company": "Allstate"
     },
     {
+        "category" : "table_extraction", 
         "question": "What were Allstate's total revenues in 2025?",
         "expected_answer": "67,685",
         "notes": "Total revenues were $67,685 million per Consolidated Statements of Operations",
         "company": "Allstate"
     },
     {
+        "category" : "factual_lookup", 
         "question": "What was Progressive's net income in 2025?",
         "expected_answer": "11,308",
         "notes": "Net income was $11,308 million",
         "company": "Progressive"
     },
     {
+        "category" : "terminology", 
         "question": "What was the combined ratio for Progressive's total underwriting operations in 2025?",
         "expected_answer": "87.1",
         "notes": "Combined ratio was 87.1% for total underwriting operations",
         "company": "Progressive"
     },
     {
+        "category" : "cross_document",
         "question": "Which company had higher net income in 2025, Allstate or Progressive?",
         "expected_answer": "Progressive",
         "notes": "Progressive net income $11,308M vs Allstate $10,266M",
+        "company": null
+    }, 
+    {
+        "category" : "table_extraction",
+        "question": "What was Progressive's total underwriting income in 2025?",
+        "expected_answer": "9,053",
+        "notes": "Progressive's total underwriting income was $9,053 million",
+        "company": "Progressive"
+    },
+    {
+        "category" : "terminology",
+        "question": "What was Allstate's loss ratio in 2025?",
+        "expected_answer": "63.8",
+        "notes": "For 2025, Allstate's Loss ratio was 63.8",
+        "company": "Allstate"
+    },
+    {
+        "category" : "ambiguous",
+        "question": "What was the revenue?",
+        "expected_answer": "clarif",
+        "notes": "Testing how system handles ambiguous questions with no company specified — expected_answer looks for 'clarif' as in 'clarify/clarification', assuming a well-behaved system asks which company rather than guessing",
         "company": null
     }
 ]

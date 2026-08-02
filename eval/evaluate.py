@@ -36,8 +36,10 @@ def run_evaluation(ground_truth_path):
 
     results = []
     correct = 0
+    category_stats = {}
 
     for i, item in enumerate(ground_truth):
+        category = item.get("category") 
         company = item.get("company")   # None for cross-company questions
         print(f"\nQuestion {i+1}/{len(ground_truth)}: {item['question']}")
         if company:
@@ -49,8 +51,14 @@ def run_evaluation(ground_truth_path):
 
         # Score it
         passed = score_answer(answer, item['expected_answer'])
+
+        # Track by category stats
+        category_stats.setdefault(category, {"correct": 0, "total": 0})
+        category_stats[category]["total"] += 1
+
         if passed:
             correct += 1
+            category_stats[category]["correct"] += 1
 
         results.append({
             "question": item['question'],
@@ -75,6 +83,11 @@ def run_evaluation(ground_truth_path):
     print("EVALUATION SUMMARY")
     print("="*60)
     print(f"Score: {correct}/{len(ground_truth)} ({score:.1f}%)")
+    print("\nBy Category:")
+    for category, stats in category_stats.items():
+        cat_score = stats["correct"] / stats["total"] * 100
+        print(f"  {category:<20}: {stats['correct']}/{stats['total']} ({cat_score:.1f}%)")
+
     print("\nDetailed Results:")
     for r in results:
         status = "✓" if r['passed'] else "✗"
@@ -85,7 +98,8 @@ def run_evaluation(ground_truth_path):
         "score": score,
         "correct": correct,
         "total": len(ground_truth),
-        "results": results
+        "results": results, 
+        "category_stats": category_stats
     }
 
     from datetime import datetime

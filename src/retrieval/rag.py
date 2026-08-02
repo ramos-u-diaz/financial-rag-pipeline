@@ -3,6 +3,7 @@ from dotenv import load_dotenv
 from sentence_transformers import SentenceTransformer, CrossEncoder
 from pinecone import Pinecone
 from openai import OpenAI
+from src.retrieval.hybrid_search import bm25_search, reciprocal_rank_fusion
 
 load_dotenv()
 
@@ -13,7 +14,7 @@ pc = Pinecone(api_key=os.getenv("PINECONE_API_KEY"))
 index = pc.Index(os.getenv("PINECONE_INDEX_NAME"))
 
 
-def retrieve_relevant_chunks(query, top_k=10, company=None):
+def retrieve_relevant_chunks(query, top_k=15, company=None):
     """
     Retrieves top_k candidates from Pinecone.
     We now retrieve 10 instead of 5 — the reranker will cut it down to 5.
@@ -33,6 +34,7 @@ def retrieve_relevant_chunks(query, top_k=10, company=None):
     chunks = []
     for match in results.matches:
         chunks.append({
+            "id": match.id,
             "text": match.metadata["text"],
             "source": match.metadata["source"],
             "page_number": match.metadata["page_number"],
@@ -42,29 +44,56 @@ def retrieve_relevant_chunks(query, top_k=10, company=None):
 
     return chunks
 
-
-def rerank_chunks(query, chunks, top_n=5):
+def hybrid_retrieve(query, top_k=30, company=None):
     """
-    Takes Pinecone's candidates and re-scores them using a cross-encoder.
-
-    The cross-encoder reads the query and each chunk together, so attention
-    runs across both simultaneously — much more accurate than cosine similarity.
-
-    We return only the top_n chunks after reranking, sorted by rerank score.
+    Runs vector search and BM25 in parallel, fuses with RRF.
+    Replaces the old single-source retrieve_relevant_chunks() call in ask().
     """
-    # Build pairs of [query, chunk_text] for the cross-encoder
+    vector_chunks = retrieve_relevant_chunks(query, top_k=top_k, company=company)
+    bm25_chunks = bm25_search(query, top_k=top_k, company=company)
+    return reciprocal_rank_fusion(vector_chunks, bm25_chunks, k=60, top_k=top_k)
+
+
+def rerank_chunks(query, chunks, top_n=10, diversify=True, table_slots=5, prose_slots=5):
+    """
+    Reranks all candidates with the cross-encoder, then optionally diversifies
+    the final selection so tables aren't starved out purely by rerank score.
+
+    diversify=True: take the top `table_slots` table chunks and top `prose_slots`
+    prose chunks independently (each sorted by rerank score), then merge and
+    re-sort the combined set. This guarantees table representation even when
+    the cross-encoder's score gap between tables and prose is large — a flat
+    score bonus can't reliably overcome an 8+ point gap, but a guaranteed slot
+    count can.
+
+    diversify=False: falls back to plain top_n by rerank score (old behavior),
+    useful for A/B comparison.
+    """
     pairs = [[query, chunk["text"]] for chunk in chunks]
-
-    # Score each pair — higher score means more relevant
     scores = reranker.predict(pairs)
 
-    # Attach rerank scores to chunks
     for i, chunk in enumerate(chunks):
         chunk["rerank_score"] = round(float(scores[i]), 4)
 
-    # Sort by rerank score descending and return top_n
-    reranked = sorted(chunks, key=lambda x: x["rerank_score"], reverse=True)
-    return reranked[:top_n]
+    if not diversify:
+        reranked = sorted(chunks, key=lambda x: x["rerank_score"], reverse=True)
+        return reranked[:top_n]
+
+    tables = sorted(
+        [c for c in chunks if c.get("chunk_type") == "table"],
+        key=lambda x: x["rerank_score"], reverse=True
+    )
+    prose = sorted(
+        [c for c in chunks if c.get("chunk_type") != "table"],
+        key=lambda x: x["rerank_score"], reverse=True
+    )
+
+    selected = tables[:table_slots] + prose[:prose_slots]
+    # Re-sort the merged set so the LLM still sees the strongest evidence first,
+    # even though slot counts were guaranteed rather than earned by raw score
+    selected.sort(key=lambda x: x["rerank_score"], reverse=True)
+
+    return selected[:top_n]
 
 
 def build_prompt(query, chunks):
@@ -112,15 +141,15 @@ def ask(query, company=None):
     if company:
         print(f"Filtering to: {company}")
 
-    # Step 1 — retrieve 10 candidates from Pinecone
+    # Step 1 — retrieve 30 candidates from Pinecone
     print("Retrieving candidates from Pinecone...")
-    chunks = retrieve_relevant_chunks(query, top_k=10, company=company)
+    chunks = hybrid_retrieve(query, top_k=30, company=company)
     print(f"Retrieved {len(chunks)} candidates")
 
-    # Step 2 — rerank down to 5
+    # Step 2 — rerank down to 10
     print("Reranking...")
-    chunks = rerank_chunks(query, chunks, top_n=5)
-    print(f"Top 5 after reranking:")
+    chunks = rerank_chunks(query, chunks, top_n=10)
+    print(f"Top 10 after reranking:")
     for chunk in chunks:
         print(f"  - {chunk['company']} | {chunk['source']} page {chunk['page_number']} (rerank: {chunk['rerank_score']})")
 
@@ -148,8 +177,9 @@ def ask(query, company=None):
                 "source": chunk["source"],
                 "company": chunk["company"],
                 "page_number": chunk["page_number"],
-                "similarity_score": chunk["similarity_score"],
-                "rerank_score": chunk["rerank_score"]      # ← new
+                "similarity_score": chunk.get("similarity_score", None),  # Safe fallback
+                "rrf_score": chunk.get("rrf_score", None),
+                "rerank_score": chunk["rerank_score"]
             }
             for chunk in chunks
         ]
@@ -157,28 +187,28 @@ def ask(query, company=None):
 
 
 if __name__ == "__main__":
-    # Test 1 — no filter
+    # Test 1 — Apple R&D spend (table_extraction, previously failing — no answer at all)
     print("\n" + "="*60)
-    print("TEST 1: No filter — searching all documents")
-    result = ask("What were total net sales or revenue?")
+    print("TEST 1: Apple R&D spend (previously failing — table_extraction)")
+    result = ask("How much did Apple spend on research and development in 2025?", company="Apple")
     print(f"\nANSWER:\n{result['answer']}")
     print(f"\nSOURCES:")
     for source in result['sources']:
         print(f"  - {source['company']} | {source['source']}, page {source['page_number']} (rerank: {source['rerank_score']})")
 
-    # Test 2 — Allstate total revenues (our known hard question)
+    # Test 2 — Allstate net income (previously failing — likely ambiguity, not retrieval)
     print("\n" + "="*60)
-    print("TEST 2: Allstate total revenues (previously failing)")
-    result = ask("What were Allstate's total revenues in 2025?", company="Allstate")
+    print("TEST 2: Allstate net income (previously failing — ambiguity control)")
+    result = ask("What was Allstate's net income in 2025?", company="Allstate")
     print(f"\nANSWER:\n{result['answer']}")
     print(f"\nSOURCES:")
     for source in result['sources']:
         print(f"  - {source['company']} | {source['source']}, page {source['page_number']} (rerank: {source['rerank_score']})")
 
-    # Test 3 — Progressive combined ratio
+    # Test 3 — Allstate vs Progressive net income (previously PASSING — regression check)
     print("\n" + "="*60)
-    print("TEST 3: Progressive combined ratio")
-    result = ask("What was the combined ratio for Progressive's total underwriting operations in 2025?", company="Progressive")
+    print("TEST 3: Allstate vs Progressive net income (previously passing — regression check)")
+    result = ask("Which company had higher net income in 2025, Allstate or Progressive?")
     print(f"\nANSWER:\n{result['answer']}")
     print(f"\nSOURCES:")
     for source in result['sources']:

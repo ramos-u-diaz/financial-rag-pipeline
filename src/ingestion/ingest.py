@@ -1,10 +1,13 @@
-import fitz  # PyMuPDF
+#import fitz  # PyMuPDF
 import os
 import json
 import boto3
-import tempfile
+import re
+from collections import Counter
+#import tempfile
 import nltk
 nltk.download('punkt_tab', quiet=True)
+from llama_parse import LlamaParse
 from nltk.tokenize import sent_tokenize
 from dotenv import load_dotenv
 
@@ -13,6 +16,22 @@ load_dotenv()
 # S3 configuration
 S3_BUCKET = "financial-rag-documents-rd"
 S3_PREFIX = "10k/"
+
+import os
+import re
+from llama_parse import LlamaParse
+
+llama_parser = LlamaParse(
+    api_key=os.getenv("LLAMA_CLOUD_API_KEY"),
+    result_type="markdown",
+    user_prompt=(
+        "This is a financial SEC 10-K filing. "
+        "1. Extract all tables as clean, valid Markdown tables. "
+        "2. Do NOT escape pipe characters with backslashes (never use '\\|'). "
+        "3. Merge isolated dollar signs and numbers into a single column cell (e.g., '$10,266' instead of '$' and '10,266' in separate columns). "
+        "4. Eliminate empty spacer columns and align headers directly over their numeric data."
+    )
+)
 
 
 def download_pdfs_from_s3(local_dir="data/raw"):
@@ -66,26 +85,158 @@ def parse_metadata_from_filename(filename):
         "year": int(parts[2])
     }
 
+def clean_markdown_artifacts(text):
+    if not text:
+        return ""
+    
+    # 1. FIX THE ESCAPED PIPES (Crucial for Markdown tables!)
+    # Handles both escaped pipes '\|' and literal '\\|' strings
+    text = text.replace(r'\|', '|').replace(r'\\|', '|')
+    
+    # 2. Fix split percentage symbols (e.g., '10 $ %' -> '10%')
+    text = re.sub(r'(\d+)\s*\$\s*%', r'\1%', text)
+    
+    # 3. Fix split currency symbols (e.g., '$ 34,550' -> '$34,550')
+    text = re.sub(r'\$\s+(\d+)', r'$\1', text)
+    
+    # 4. Clean up excessive whitespace inside table cells
+    text = re.sub(r' +\|', ' |', text)
+    
+    return text
+
+def is_page_header_footer(text):
+    """
+    Detects running headers/footers like 'Apple Inc. | 2025 Form 10-K | 25' —
+    short lines matching a company/filing/page-number pattern that repeat
+    structurally across pages, even though the page number makes each one
+    technically a unique string.
+    """
+    text = text.strip()
+    # Matches things like "Apple Inc. | 2025 Form 10-K | 25"
+    if re.fullmatch(r'.{1,40}\|\s*\d{4}\s*Form\s*10-K(\s*\|\s*\d+)?', text):
+        return True
+    return False
+
+def should_keep_block(text, heading):
+    text = text.strip()
+    header = (heading or "").strip()
+
+    if text in ["NO_CONTENT_HERE", "```markdown", "```", ""]:
+        return False
+
+    if is_page_header_footer(text):
+        return False
+
+    clean_text_alpha = "".join(ch for ch in text if ch.isalnum()).lower()
+    clean_header_alpha = "".join(ch for ch in header if ch.isalnum()).lower()
+
+    if clean_text_alpha == clean_header_alpha and clean_text_alpha != "":
+        return False
+
+    return True
+
+def remove_repeated_boilerplate(chunks, max_repeats=3):
+    """
+    Removes chunks whose exact text repeats more than max_repeats times
+    across the whole dataset — a strong signal of running page headers/
+    footers (which repeat identically on nearly every page) rather than
+    real, unique financial content.
+    """
+    text_counts = Counter(c["text"].strip() for c in chunks)
+    return [c for c in chunks if text_counts[c["text"].strip()] <= max_repeats]
 
 def extract_text_from_pdf(pdf_path):
     """
-    Opens a PDF and extracts text page by page.
+    Uses LlamaParse to extract structured blocks per page.
+    Tables are kept intact (never sentence-split later).
+    Each block carries the most recent heading as context.
+    Only the last 1-2 sentences of prose immediately before a table
+    get merged into that table's chunk — the rest of the prose still
+    gets flushed as its own separate chunk, but the lead-in itself is
+    NOT duplicated as a standalone chunk.
     """
-    doc = fitz.open(pdf_path)
     filename = os.path.basename(pdf_path)
     metadata = parse_metadata_from_filename(filename)
+
+    result = llama_parser.get_json_result(pdf_path)
+    parsed_pages = result[0]["pages"]
+
     pages = []
 
-    for page_num in range(len(doc)):
-        page = doc[page_num]
-        text = page.get_text()
+    for page_data in parsed_pages:
+        blocks = []
+        current_heading = None
+        prose_buffer = []
 
-        if len(text.strip()) < 50:
-            continue
+        for item in page_data["items"]:
+            cleaned_markdown = clean_markdown_artifacts(item["md"])
+
+            if item["type"] == "heading":
+                if prose_buffer:
+                    prose_text = "\n".join(prose_buffer).strip()
+                    if should_keep_block(prose_text, current_heading):
+                        blocks.append({
+                            "type": "prose",
+                            "heading": current_heading,
+                            "text": prose_text
+                        })
+                    prose_buffer = []
+
+                current_heading = cleaned_markdown.lstrip("#").strip()
+                prose_buffer.append(cleaned_markdown)
+
+            elif item["type"] == "table":
+                lead_in_context = ""
+
+                if prose_buffer:
+                    full_prose = "\n".join(prose_buffer).strip()
+                    sentences = sent_tokenize(full_prose)
+
+                    if sentences:
+                        # Only the last 1-2 sentences become the table's lead-in
+                        lead_in_context = " ".join(sentences[-2:]) + "\n\n"
+
+                        # If there's MORE than just that lead-in, flush the
+                        # remainder as its own prose chunk (avoids losing content
+                        # from earlier in the buffer, without duplicating the
+                        # lead-in itself)
+                        remainder_sentences = sentences[:-2]
+                        if remainder_sentences:
+                            remainder_text = " ".join(remainder_sentences).strip()
+                            if should_keep_block(remainder_text, current_heading):
+                                blocks.append({
+                                    "type": "prose",
+                                    "heading": current_heading,
+                                    "text": remainder_text
+                                })
+
+                    prose_buffer = []
+
+                table_text_with_context = f"{lead_in_context}{cleaned_markdown}"
+
+                if should_keep_block(table_text_with_context, current_heading):
+                    blocks.append({
+                        "type": "table",
+                        "heading": current_heading,
+                        "text": table_text_with_context
+                    })
+
+            else:  # "text"
+                prose_buffer.append(cleaned_markdown)
+
+        # Catch remaining trailing prose at the end of the page
+        if prose_buffer:
+            prose_text = "\n".join(prose_buffer).strip()
+            if should_keep_block(prose_text, current_heading):
+                blocks.append({
+                    "type": "prose",
+                    "heading": current_heading,
+                    "text": prose_text
+                })
 
         pages.append({
-            "text": text,
-            "page_number": page_num + 1,
+            "blocks": blocks,
+            "page_number": page_data["page"],
             "source": filename,
             "company": metadata["company"],
             "doc_type": metadata["doc_type"],
@@ -98,45 +249,66 @@ def extract_text_from_pdf(pdf_path):
 
 def chunk_text(pages, max_words=800, overlap_sentences=3):
     """
-    Sentence-aware chunking — chunks never break mid-sentence.
-    Overlap is measured in sentences not words.
+    Table blocks are kept whole (never sentence-split).
+    Prose blocks are sentence-tokenized and chunked by word count, as before.
+    Every chunk carries the heading it fell under, when available.
     """
     chunks = []
 
     for page in pages:
-        sentences = sent_tokenize(page["text"])
+        for block in page["blocks"]:
 
-        current_sentences = []
-        current_word_count = 0
-
-        for sentence in sentences:
-            sentence_words = len(sentence.split())
-
-            if current_word_count + sentence_words > max_words and current_sentences:
+            # Tables: always their own chunk, untouched
+            if block["type"] == "table":
                 chunks.append({
-                    "text": " ".join(current_sentences),
+                    "text": block["text"],
+                    "heading": block["heading"],
                     "page_number": page["page_number"],
                     "source": page["source"],
                     "company": page["company"],
                     "doc_type": page["doc_type"],
-                    "year": page["year"]
+                    "year": page["year"],
+                    "chunk_type": "table"
                 })
+                continue
 
-                current_sentences = current_sentences[-overlap_sentences:]
-                current_word_count = sum(len(s.split()) for s in current_sentences)
+            # Prose: sentence-tokenize and chunk by word count
+            sentences = sent_tokenize(block["text"])
+            current_sentences = []
+            current_word_count = 0
 
-            current_sentences.append(sentence)
-            current_word_count += sentence_words
+            for sentence in sentences:
+                sentence_words = len(sentence.split())
+                
+                if current_word_count + sentence_words > max_words and current_sentences:
+                    chunks.append({
+                        "text": " ".join(current_sentences),
+                        "heading": block["heading"],
+                        "page_number": page["page_number"],
+                        "source": page["source"],
+                        "company": page["company"],
+                        "doc_type": page["doc_type"],
+                        "year": page["year"],
+                        "chunk_type": "prose"
+                    })
+                    
+                    current_sentences = current_sentences[-overlap_sentences:]
+                    current_word_count = sum(len(s.split()) for s in current_sentences)
 
-        if current_sentences:
-            chunks.append({
-                "text": " ".join(current_sentences),
-                "page_number": page["page_number"],
-                "source": page["source"],
-                "company": page["company"],
-                "doc_type": page["doc_type"],
-                "year": page["year"]
-            })
+                current_sentences.append(sentence)
+                current_word_count += sentence_words
+
+            if current_sentences:
+                chunks.append({
+                    "text": " ".join(current_sentences),
+                    "heading": block["heading"],
+                    "page_number": page["page_number"],
+                    "source": page["source"],
+                    "company": page["company"],
+                    "doc_type": page["doc_type"],
+                    "year": page["year"],
+                    "chunk_type": "prose"
+                })
 
     print(f"Created {len(chunks)} chunks")
     return chunks
@@ -144,12 +316,24 @@ def chunk_text(pages, max_words=800, overlap_sentences=3):
 
 def save_chunks(chunks, output_path):
     """
-    Saves chunks to a JSON file.
+    Saves pre-cleaned chunks to a JSON file.
+    Assumes filtering was already handled during extraction.
     """
-    with open(output_path, 'w', encoding='utf-8') as f:
-        json.dump(chunks, f, indent=2, ensure_ascii=False)
 
-    print(f"Saved {len(chunks)} chunks to {output_path}")
+    # Save the cleaned chunks
+    with open(output_path, 'w', encoding='utf-8') as f:
+            json.dump(chunks, f, indent=2, ensure_ascii=False)
+
+    print(f"Saved {len(chunks)} chunks to {output_path}.")
+
+    # Print the preview 
+    if chunks:
+        first = chunks[0]
+        print("\n--- Preview of first chunk ---")
+        print(f"Company: {first.get('company', 'N/A')}")
+        print(f"Source: {first.get('source', 'N/A')}")
+        print(f"Page: {first.get('page_number', 'N/A')}")
+        print(f"Text preview: {first.get('text', '')[:100]}...")
 
 
 if __name__ == "__main__":
@@ -170,10 +354,9 @@ if __name__ == "__main__":
 
     print(f"\nTotal chunks across all documents: {len(all_chunks)}")
 
+    all_chunks = remove_repeated_boilerplate(all_chunks)
+    print(f"After removing repeated boilerplate: {len(all_chunks)} chunks remain")
+
     save_chunks(all_chunks, "data/processed/all_10K_chunks.json")
 
-    print("\n--- Preview of first chunk ---")
-    print(f"Company: {all_chunks[0]['company']}")
-    print(f"Source: {all_chunks[0]['source']}")
-    print(f"Page: {all_chunks[0]['page_number']}")
-    print(f"Text preview: {all_chunks[0]['text'][:300]}")
+

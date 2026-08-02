@@ -39,7 +39,14 @@ def setup_pinecone_index(pc, index_name):
     else:
         print(f"Index '{index_name}' already exists, skipping creation")
 
-    return pc.Index(index_name)
+    index = pc.Index(index_name)
+
+    # Wipe existing vectors before re-uploading — avoids stale leftovers
+    # from previous ingestion runs with different chunk counts
+    print("Clearing existing vectors from index...")
+    index.delete(delete_all=True)
+
+    return index
 
 
 def generate_and_upload_embeddings(chunks, index):
@@ -69,9 +76,11 @@ def generate_and_upload_embeddings(chunks, index):
                     "text": chunk['text'],
                     "page_number": chunk['page_number'],
                     "source": chunk['source'],
-                    "company": chunk['company'],       # ← new
-                    "doc_type": chunk['doc_type'],     # ← new
-                    "year": chunk['year']              # ← new
+                    "company": chunk['company'],   
+                    "doc_type": chunk['doc_type'], 
+                    "year": chunk['year'],
+                    "heading": chunk.get('heading') or "",
+                    "chunk_type": chunk['chunk_type']
                 }
             })
 
