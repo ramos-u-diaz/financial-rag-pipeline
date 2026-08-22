@@ -1,10 +1,12 @@
 import json
 import sys
 import os
+import re
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from src.retrieval.rag import ask
+# from src.retrieval.rag import ask
+from src.agents.graph import ask
 
 
 def load_ground_truth(path):
@@ -18,7 +20,10 @@ def score_answer(answer, expected):
     Strips formatting so $416,161 matches 416,161 matches 416161.
     """
     def normalize(text):
-        return text.lower().replace(',', '').replace('$', '').replace('%', '').strip()
+        text = text.lower().replace(',', '').replace('$', '').replace('%', '').strip()
+        # Collapse "11.308 billion" style decimals down to a comparable digit string
+        text = re.sub(r'(\d+)\.(\d+)\s*billion', lambda m: m.group(1) + m.group(2).ljust(3, '0'), text)
+        return text
 
     return normalize(expected) in normalize(answer)
 
@@ -67,7 +72,7 @@ def run_evaluation(ground_truth_path):
             "answer": answer,
             "passed": passed,
             "sources_retrieved": [
-                f"{s['company']} | {s['source']} p{s['page_number']} ({s['similarity_score']})"
+                f"{s['company']} | {s['source']} p{s['page_number']} (rerank: {s.get('rerank_score')})"
                 for s in result['sources']
             ]
         })
@@ -104,7 +109,7 @@ def run_evaluation(ground_truth_path):
 
     from datetime import datetime
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    output_path = f"eval/evaluation_results_{timestamp}.json"
+    output_path = f"eval/evaluation_results_graph_{timestamp}.json"
 
     with open(output_path, 'w') as f:
         json.dump(output, f, indent=2)

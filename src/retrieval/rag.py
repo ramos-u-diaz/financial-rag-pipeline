@@ -39,6 +39,7 @@ def retrieve_relevant_chunks(query, top_k=15, company=None):
             "source": match.metadata["source"],
             "page_number": match.metadata["page_number"],
             "company": match.metadata["company"],
+            "chunk_type": match.metadata.get("chunk_type", "prose"), 
             "similarity_score": round(match.score, 3)
         })
 
@@ -75,24 +76,25 @@ def rerank_chunks(query, chunks, top_n=10, diversify=True, table_slots=5, prose_
     for i, chunk in enumerate(chunks):
         chunk["rerank_score"] = round(float(scores[i]), 4)
 
+    all_ranked = sorted(chunks, key=lambda x: x["rerank_score"], reverse=True)
+
     if not diversify:
-        reranked = sorted(chunks, key=lambda x: x["rerank_score"], reverse=True)
-        return reranked[:top_n]
+        return all_ranked[:top_n]
 
-    tables = sorted(
-        [c for c in chunks if c.get("chunk_type") == "table"],
-        key=lambda x: x["rerank_score"], reverse=True
-    )
-    prose = sorted(
-        [c for c in chunks if c.get("chunk_type") != "table"],
-        key=lambda x: x["rerank_score"], reverse=True
-    )
+    tables = [c for c in all_ranked if c.get("chunk_type") == "table"][:table_slots]
+    prose = [c for c in all_ranked if c.get("chunk_type") != "table"][:prose_slots]
 
-    selected = tables[:table_slots] + prose[:prose_slots]
-    # Re-sort the merged set so the LLM still sees the strongest evidence first,
-    # even though slot counts were guaranteed rather than earned by raw score
+    selected = tables + prose
+    selected_ids = {c["id"] for c in selected}
+
+    # Backfill: if one bucket came up short (e.g. no tables retrieved at all),
+    # use the freed slots for the next-highest-ranked remaining chunks,
+    # regardless of type, instead of returning fewer than top_n.
+    if len(selected) < top_n:
+        remaining = [c for c in all_ranked if c["id"] not in selected_ids]
+        selected += remaining[: top_n - len(selected)]
+
     selected.sort(key=lambda x: x["rerank_score"], reverse=True)
-
     return selected[:top_n]
 
 
