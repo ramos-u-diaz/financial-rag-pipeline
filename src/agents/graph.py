@@ -1,7 +1,10 @@
 import json
 import re
-from typing import TypedDict, Optional
+from typing import TypedDict, Optional, Literal
 from langgraph.graph import StateGraph, END
+from pydantic import BaseModel, ValidationError
+
+
 
 from src.retrieval.rag import (
     hybrid_retrieve,
@@ -15,20 +18,39 @@ class RAGState(TypedDict):
     query: str
     original_query: str
     company: Optional[str]
+    year: Optional[int]              # NEW
+    metric_as_written: Optional[str]
+    metric: Optional[str]            # NEW
+    validation_error: Optional[str]  # NEW
+    retry_count: int                 # NEW
     is_ambiguous: bool
     ambiguity_note: Optional[str]
     ambiguous_term: Optional[str]
     chunks: list
-    route: Optional[str]        # "table" | "prose" | "mixed"
+    route: Optional[str]
     answer: Optional[str]
     sources: list
 
 
-KNOWN_COMPANIES = ["Apple", "Allstate", "Progressive"]
+class FinancialQuerySchema(BaseModel):
+    company: Literal["Apple", "Allstate", "Progressive", "multiple", "unspecified"]
+    year: int
+    metric: str
+    metric_as_written: str
 
-ANALYZER_SYSTEM_PROMPT = """You are a financial terminology classifier for a 10-K question-answering system.
+KNOWN_COMPANIES = ["Apple", "Allstate", "Progressive"]
+MOST_RECENT_FILING_YEAR = 2025 
+
+AMBIGUITY_SYSTEM_PROMPT = """You are a financial terminology classifier for a 10-K question-answering system.
 
 Given a user's question, determine if it asks about a financial metric that commonly has MULTIPLE distinct, legitimately-reported figures in SEC 10-K filings.
+
+This is about the METRIC ITSELF being inherently ambiguous in financial filings — not about which company or year is meant, that's already resolved.
+
+Examples of naturally-ambiguous terms in 10-Ks:
+- "net income" (vs "net income applicable to common shareholders", "net income attributable to [company]")
+- "combined ratio" (vs "statutory combined ratio" -- insurers often report both, and they differ)
+- "underwriting income/profit" (may be reported per-segment vs companywide total)
 
 Respond ONLY with JSON, no other text, in this exact format:
 {"is_ambiguous": true or false, "ambiguous_term": "the core metric term, e.g. 'net income', or null", "ambiguity_note": "short note on what to disambiguate, or null"}
@@ -36,20 +58,131 @@ Respond ONLY with JSON, no other text, in this exact format:
 If the question is NOT about this kind of naturally-ambiguous financial term, return is_ambiguous: false.
 """
 
+EXTRACT_QUERY_SYSTEM_PROMPT = """You extract structured info from questions about 10-K filings.
 
-# ---- Node 1: Analyzer ----
+Available companies: Apple, Allstate, Progressive. No others exist.
 
-def analyzer_node(state: RAGState) -> RAGState:
+For the "company" field:
+- If exactly ONE of the three companies is named or clearly implied, return that company.
+- If the question names or implies TWO OR MORE of the three companies (e.g. comparisons, "between X and Y"), return "multiple".
+- If NO company is named or implied at all, return "unspecified". Do NOT guess a company just because one seems likely — only use a real company name if the question actually references it.
+
+For "year": if no year is given, use your best inference from context, or 0 if truly unknown.
+For "metric": extract the core financial term being asked about (e.g. "net income", "R&D spend", "combined ratio").
+"""
+
+
+# ---- Node 1: Analyzer tool ----
+
+EXTRACT_QUERY_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "extract_financial_query",
+        "description": "Extract the company, fiscal year, and financial metric being asked about.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "company": {
+                    "type": "string",
+                    "enum": ["Apple", "Allstate", "Progressive", "multiple", "unspecified"],
+                    "description": "The company name if exactly one is referenced; 'multiple' if two+ are referenced (e.g. comparisons); 'unspecified' if none is named."
+                    },
+                "year": {"type": "integer"},
+                "metric_as_written": {"type": "string", "description": "The metric phrase exactly as it appears in the user's question, e.g. 'R&D spend'."},
+                "metric": {"type": "string", "description": "The same metric in STANDARD 10-K reporting terminology, e.g. 'research and development expenses' not 'R&D spend', 'net income' not 'profit'."},
+            },
+            "required": ["company", "year", "metric", "metric_as_written"],
+        },
+    },
+}
+
+
+def extract_query_node(state: RAGState) -> RAGState:
     """
-    Classifies whether the query's key term is one that commonly has multiple
-    distinct, legitimately-reported figures in 10-K filings. Uses a cheap LLM
-    call so it generalizes beyond cases we've manually diagnosed.
+    Replaces the old free-text JSON analyzer. Asks the LLM to call a tool
+    with structured args instead of writing JSON into a system prompt.
+    On retry (validation_error set), includes the error so the model can
+    self-correct instead of repeating the same mistake.
+    """
+    messages = [
+        {"role": "system", "content": EXTRACT_QUERY_SYSTEM_PROMPT},
+        {"role": "user", "content": state["original_query"] or state["query"]},
+    ]
+
+    if state.get("validation_error"):
+        messages.append({
+            "role": "user",
+            "content": f"Your last attempt was invalid: {state['validation_error']}. Please correct it."
+        })
+
+    response = openai_client.chat.completions.create(
+        model="gpt-4o-mini",
+        messages=messages,
+        tools=[EXTRACT_QUERY_TOOL],
+        tool_choice={"type": "function", "function": {"name": "extract_financial_query"}},
+        temperature=0,
+    )
+
+    tool_call = response.choices[0].message.tool_calls[0]
+    args = json.loads(tool_call.function.arguments)
+
+    manual_company = state.get("company") if state.get("company") in KNOWN_COMPANIES else None
+
+    try:
+        validated = FinancialQuerySchema(**args)
+        state["company"] = manual_company or validated.company
+        state["year"] = validated.year if validated.year else MOST_RECENT_FILING_YEAR
+        state["metric_as_written"] = validated.metric_as_written
+        state["metric"] = validated.metric
+        state["validation_error"] = None
+    except ValidationError as e:
+        state["validation_error"] = str(e)
+
+    state["retry_count"] = state.get("retry_count", 0) + 1
+    return state
+
+
+MAX_RETRIES = 3
+
+def _validation_decision(state: RAGState) -> str:
+    if state["validation_error"] and state["retry_count"] < MAX_RETRIES:
+        return "retry"
+    if state.get("company") == "unspecified":
+        return "clarify"
+    if not state.get("metric"):
+        return "clarify"
+    return "proceed"
+
+
+# ---- Node 1.1: clarify node ----
+
+def clarify_node(state: RAGState) -> RAGState:
+    missing = []
+    if state.get("company") == "unspecified":
+        missing.append("which company (Apple, Allstate, or Progressive)")
+    if not state.get("metric"):
+        missing.append("what financial metric")
+
+    state["answer"] = "Could you clarify " + " and ".join(missing) + " you're asking about?"
+    state["route"] = "clarify"
+    state["sources"] = []
+    return state
+
+# ---- Node 1.2: Ambiguity detection ----
+
+def detect_ambiguity_node(state: RAGState) -> RAGState:
+    """
+    Checks whether the resolved metric term (already known to apply to a
+    specific company/year via extract_query_node) is itself the kind of
+    term that commonly has multiple distinct, legitimately-reported figures
+    in 10-K filings. Separate from company/year/metric resolution -- this
+    fires even when the target is fully unambiguous.
     """
     response = openai_client.chat.completions.create(
         model="gpt-4o-mini",
         messages=[
-            {"role": "system", "content": ANALYZER_SYSTEM_PROMPT},
-            {"role": "user", "content": state["query"]},
+            {"role": "system", "content": AMBIGUITY_SYSTEM_PROMPT},
+            {"role": "user", "content": state["original_query"] or state["query"]},
         ],
         temperature=0,
         response_format={"type": "json_object"},
@@ -80,11 +213,20 @@ def query_rewrite_node(state: RAGState) -> RAGState:
     state["original_query"] = state["query"]
     query = state["query"]
 
-    if state["company"]:
+    if state["company"] in KNOWN_COMPANIES:
         for name in KNOWN_COMPANIES:
             query = re.sub(rf"\b{name}'?s?\b", "", query, flags=re.IGNORECASE)
         query = re.sub(r"\s+", " ", query).strip()
         query = re.sub(r"^\s*'s\b", "", query).strip()
+
+    # swap user's phrasing for filing-accurate terminology, if it was captured
+    if state.get("metric_as_written") and state.get("metric"):
+        query = re.sub(
+            re.escape(state["metric_as_written"]),
+            state["metric"],
+            query,
+            flags=re.IGNORECASE,
+        )
 
     state["query"] = query
     return state
@@ -96,8 +238,21 @@ def retrieve_node(state: RAGState) -> RAGState:
     """
     Wraps existing hybrid_retrieve() + rerank_chunks() from rag.py.
     """
-    chunks = hybrid_retrieve(state["query"], top_k=15, company=state["company"])
-    chunks = rerank_chunks(state["query"], chunks, top_n=10, diversify=True)
+    company_filter = state["company"] if state["company"] in KNOWN_COMPANIES else None
+
+    # Ambiguous terms (e.g. "net income") can have the correct figure buried
+    # below top-10 after reranking, since the term appears near many numbers
+    # in a filing. Widen the candidate pool so the guardrail/aggregator have
+    # more evidence to actually catch the ambiguity, instead of only seeing
+    # whatever narrowly survived a normal-width rerank.
+
+    if state.get("is_ambiguous"):
+        top_k, top_n = 30, 20
+    else:
+        top_k, top_n = 15, 10
+
+    chunks = hybrid_retrieve(state["query"], top_k=top_k, company=company_filter)
+    chunks = rerank_chunks(state["query"], chunks, top_n=top_n, diversify=True)
     state["chunks"] = chunks
     return state
 
@@ -332,7 +487,9 @@ def _build_sources(chunks):
 def build_graph():
     graph = StateGraph(RAGState)
 
-    graph.add_node("analyzer", analyzer_node)
+    graph.add_node("extract_query", extract_query_node)
+    graph.add_node("clarify", clarify_node)
+    graph.add_node("detect_ambiguity", detect_ambiguity_node)
     graph.add_node("rewrite", query_rewrite_node)
     graph.add_node("retrieve", retrieve_node)
     graph.add_node("guardrail", guardrail_node)
@@ -342,8 +499,20 @@ def build_graph():
     graph.add_node("generate_prose", generate_prose_node)
     graph.add_node("generate_mixed", generate_mixed_node)
 
-    graph.set_entry_point("analyzer")
-    graph.add_edge("analyzer", "rewrite")
+    graph.set_entry_point("extract_query")
+
+    graph.add_conditional_edges(
+        "extract_query",
+        _validation_decision,
+        {
+            "retry": "extract_query",
+            "clarify": "clarify",
+            "proceed": "detect_ambiguity",   # was "rewrite"
+        },
+    )
+
+    graph.add_edge("clarify", END)
+    graph.add_edge("detect_ambiguity", "rewrite")   # new
     graph.add_edge("rewrite", "retrieve")
     graph.add_edge("retrieve", "guardrail")
     graph.add_edge("guardrail", "aggregator")
@@ -368,13 +537,19 @@ def build_graph():
 
 def ask(query, company=None):
     """
-    Drop-in equivalent to rag.py's ask(), for eval/comparison.
+    company: optional manual override. If provided, skipped by extraction
+    and used as-is. If None (default), extract_query_node derives it from
+    the question itself.
     """
     app = build_graph()
     result = app.invoke({
         "query": query,
         "original_query": query,
-        "company": company,
+        "company": company,          # None triggers extraction; a value skips it
+        "year": None,
+        "metric": None,
+        "validation_error": None,
+        "retry_count": 0,
         "is_ambiguous": False,
         "ambiguity_note": None,
         "chunks": [],
@@ -385,16 +560,27 @@ def ask(query, company=None):
     return {
         "question": query,
         "answer": result["answer"],
-        "company_filter": company,
+        "company_filter": result.get("company"),
         "route": result["route"],
-        "sources": result["sources"],
+        "sources": result.get("sources", []),
     }
 
 
 if __name__ == "__main__":
-    result = ask("How much did Apple spend on research and development in 2025?", company="Apple")
-    print(f"\nROUTE: {result['route']}")
-    print(f"\nANSWER:\n{result['answer']}")
-    print(f"\nSOURCES:")
-    for s in result["sources"]:
-        print(f"  - {s['company']} | {s['source']}, page {s['page_number']} ({s['chunk_type']}, rerank: {s['rerank_score']})")
+    test_cases = [
+        "How much did Apple spend on research and development in 2025?",  # normal, fully specified
+        "What was the net income?",                                        # no company -> clarify
+        "Compare the combined ratio between Allstate and Progressive.",   # multiple companies -> unfiltered
+        "What was Apple's R&D spend?",                                     # no year -> default to 2025, no clarify
+        "What was Progressive's net income?",                              # known ambiguous term -> detect_ambiguity should fire
+    ]
+
+    for q in test_cases:
+        result = ask(q)
+        print(f"\n{'='*60}\nQ: {q}")
+        print(f"ROUTE: {result['route']} | COMPANY: {result['company_filter']}")
+        print(f"ANSWER:\n{result['answer']}")
+        if result["sources"]:
+            print("SOURCES:")
+            for s in result["sources"]:
+                print(f"  - {s['company']} | {s['source']}, p{s['page_number']} ({s['chunk_type']}, rerank: {s['rerank_score']})")
