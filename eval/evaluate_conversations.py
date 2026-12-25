@@ -20,7 +20,11 @@ def run_conversation(conversation):
     for turn in conversation["turns"]:
         result = ask(turn["question"], thread_id=thread_id)
         company_ok = result["company_filter"] == turn["company"]
-        answer_ok = "expected_answer" not in turn or score_answer(result["answer"], turn["expected_answer"])
+        expected = turn.get("expected_answer", [])
+        if isinstance(expected, str):
+            expected = [expected]
+        # Every item must appear. "a|b" means either is valid, for metrics a filing reports two ways.
+        answer_ok = all(any(score_answer(result["answer"], option) for option in e.split("|")) for e in expected)
         results.append((turn, result, company_ok and answer_ok))
     return results
 

@@ -20,10 +20,11 @@ system is fully built out.
 ## Current graph
 contextualize (history -> standalone question) -> extract_query (tool calling + Pydantic, retry loop) -> clarify | detect_ambiguity
 -> rewrite -> retrieve -> guardrail -> aggregator -> route -> generate_{table,prose,mixed}
+comparisons: extract_query -> research_company (one parallel Send per company) -> compare
 -> record_turn (saves the answer to messages)
 - ask(..., thread_id=X) shares history via an in-memory checkpointer; no thread_id = standalone
 - only `messages` persists between turns; new per-question state fields must be reset in _new_turn()
-- company resolves to a name, "multiple" (unfiltered), or "unspecified" (clarify)
+- company resolves to a name, "multiple" (needs sub_questions, one per company), or "unspecified" (clarify)
 - missing year defaults to MOST_RECENT_FILING_YEAR; ask(query, company=None) override optional
 - retrieval pool widens (30/20) when question is flagged ambiguous
 
@@ -35,13 +36,15 @@ the statutory ratio), and the scorer now accepts correctly rounded billions (Q7)
 - Q10 is a weak test: passes if the answer mentions "Progressive" at all
 - "R&D" fails (not in the 13): extraction returns metric_as_written "R&D spend", which is not in
   the question, so the regex rewrite never swaps in the filing term. Fix with an LLM-written search query
+- state["year"] is extracted but never used in retrieval or prompts, so questions without a year can
+  get an older year's figure
 - Q6 root cause was reranker under-scoring, not RRF
 
 ## Roadmap
-1. Done: eval cleanup, LangSmith tracing, multi-turn conversation
-2. Next: query decomposition/fan-out for multi-company comparisons
-3. Connect API, Streamlit UI, and Docker to the agent (they still use the old rag.ask())
-4. Retrieval tuning: more eval questions first, then LLM query rewrite, table chunk context,
+1. Done: eval cleanup, LangSmith tracing, multi-turn conversation,
+   multi-company comparisons (fan-out)
+2. Next: connect API, Streamlit UI, and Docker to the agent (they still use the old rag.ask())
+3. Retrieval tuning: more eval questions first, then LLM query rewrite, table chunk context,
    embedding model, Auto-Merging Retriever (LlamaIndex)
-5. README and resume polish
+4. README and resume polish
 Optional: MCP, ChromaDB

@@ -5,7 +5,8 @@ from langchain_core.messages import AIMessage, AnyMessage, HumanMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import StateGraph, END
 from langgraph.graph.message import add_messages
-from pydantic import BaseModel, ValidationError
+from langgraph.types import Send
+from pydantic import BaseModel, ValidationError, model_validator
 
 
 
@@ -15,6 +16,17 @@ from src.retrieval.rag import (
     build_prompt,
     openai_client,
 )
+
+
+def collect_results(existing, new):
+    """
+    Reducer for company_results. The company branches run in parallel, so
+    their results are added together instead of overwriting each other.
+    None clears the list, which _new_turn() uses to start each question fresh.
+    """
+    if new is None:
+        return []
+    return (existing or []) + new
 
 
 class RAGState(TypedDict):
@@ -38,6 +50,13 @@ class RAGState(TypedDict):
     route: Optional[str]
     answer: Optional[str]
     sources: list
+    sub_questions: list              # one per company, comparisons only
+    company_results: Annotated[list, collect_results]
+
+
+class CompanyQuestion(BaseModel):
+    company: Literal["Apple", "Allstate", "Progressive"]
+    question: str
 
 
 class FinancialQuerySchema(BaseModel):
@@ -45,6 +64,19 @@ class FinancialQuerySchema(BaseModel):
     year: int
     metric: str
     metric_as_written: str
+    sub_questions: list[CompanyQuestion] = []
+
+    @model_validator(mode="after")
+    def check_sub_questions(self):
+        """A comparison needs one sub-question per company. Failing here triggers the retry loop."""
+        if self.company == "multiple":
+            companies = {q.company for q in self.sub_questions}
+            if not companies:
+                raise ValueError("company is 'multiple' but sub_questions is empty; write one per company")
+            if len(companies) == 1:  # e.g. comparing two metrics of the same company
+                self.company = companies.pop()
+        return self
+
 
 KNOWN_COMPANIES = ["Apple", "Allstate", "Progressive"]
 MOST_RECENT_FILING_YEAR = 2025 
@@ -66,16 +98,20 @@ Respond ONLY with JSON, no other text, in this exact format:
 If the question is NOT about this kind of naturally-ambiguous financial term, return is_ambiguous: false.
 """
 
-EXTRACT_QUERY_SYSTEM_PROMPT = """You extract structured info from questions about 10-K filings.
+EXTRACT_QUERY_SYSTEM_PROMPT = f"""You extract structured info from questions about 10-K filings.
 
 Available companies: Apple, Allstate, Progressive. No others exist.
 
 For the "company" field:
 - If exactly ONE of the three companies is named or clearly implied, return that company.
 - If the question names or implies TWO OR MORE of the three companies (e.g. comparisons, "between X and Y"), return "multiple".
+- If the question compares or ranks companies without naming them (e.g. "which company had the highest..."), return "multiple" and cover all three.
+- Comparing two metrics or years of the SAME company is NOT "multiple"; return that company.
 - If NO company is named or implied at all, return "unspecified". Do NOT guess a company just because one seems likely — only use a real company name if the question actually references it.
 
 For "year": if no year is given, use your best inference from context, or 0 if truly unknown.
+For "sub_questions": only when company is "multiple". Write one complete, standalone question per company that asks for that company's side of the comparison, keeping the same metric and year. If the user gave no year, write {MOST_RECENT_FILING_YEAR}. Otherwise return an empty list.
+Example: "Who had higher net income in 2025, Allstate or Progressive?" -> "What was Allstate's net income in 2025?" and "What was Progressive's net income in 2025?"
 For "metric": extract the core financial term being asked about (e.g. "net income", "R&D spend", "combined ratio").
 """
 
@@ -146,8 +182,20 @@ EXTRACT_QUERY_TOOL = {
                 "year": {"type": "integer"},
                 "metric_as_written": {"type": "string", "description": "The metric phrase exactly as it appears in the user's question, e.g. 'R&D spend'."},
                 "metric": {"type": "string", "description": "The same metric in STANDARD 10-K reporting terminology, e.g. 'research and development expenses' not 'R&D spend', 'net income' not 'profit'."},
+                "sub_questions": {
+                    "type": "array",
+                    "description": "One standalone question per company when company is 'multiple'; otherwise empty.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "company": {"type": "string", "enum": ["Apple", "Allstate", "Progressive"]},
+                            "question": {"type": "string"},
+                        },
+                        "required": ["company", "question"],
+                    },
+                },
             },
-            "required": ["company", "year", "metric", "metric_as_written"],
+            "required": ["company", "year", "metric", "metric_as_written", "sub_questions"],
         },
     },
 }
@@ -190,6 +238,7 @@ def extract_query_node(state: RAGState) -> RAGState:
         state["year"] = validated.year if validated.year else MOST_RECENT_FILING_YEAR
         state["metric_as_written"] = validated.metric_as_written
         state["metric"] = validated.metric
+        state["sub_questions"] = [q.model_dump() for q in validated.sub_questions]
         state["validation_error"] = None
     except ValidationError as e:
         state["validation_error"] = str(e)
@@ -200,13 +249,16 @@ def extract_query_node(state: RAGState) -> RAGState:
 
 MAX_RETRIES = 3
 
-def _validation_decision(state: RAGState) -> str:
+def _validation_decision(state: RAGState):
     if state["validation_error"] and state["retry_count"] < MAX_RETRIES:
         return "retry"
     if state.get("company") == "unspecified":
         return "clarify"
     if not state.get("metric"):
         return "clarify"
+    if state.get("company") == "multiple":
+        # Fan out: one parallel research_company run per sub-question
+        return [Send("research_company", q) for q in state["sub_questions"]]
     return "proceed"
 
 
@@ -538,6 +590,58 @@ def _build_sources(chunks):
     ]
 
 
+# ---- Comparison path: research each company, then combine ----
+
+def research_company_node(sub_question: dict) -> dict:
+    """
+    Runs the normal single-company pipeline for one company. Each company
+    gets its own search, so none can crowd the others out of the results.
+    Receives only the sub-question from Send, not the full state.
+    """
+    company, question = sub_question["company"], sub_question["question"]
+    result = single_turn_app.invoke(_new_turn(question, company))
+    return {"company_results": [{
+        "company": company,
+        "question": question,
+        "answer": result["answer"],
+        "sources": result["sources"],
+    }]}
+
+
+COMPARE_SYSTEM_PROMPT = """You combine research findings about several companies' 10-K filings into one comparison.
+
+Rules:
+- Answer the user's question in the first sentence, then give each company's figure.
+- Copy figures exactly as the findings state them, never rounded further. If a finding gives both an exact and a rounded figure, use the exact one.
+- Cite the file name and page for every figure. Never write "Source 1" or similar; the user cannot see source numbers.
+- Use ONLY the findings provided. If a company's figure is missing, say so and do not rank that company.
+- When a company has several versions of a figure, compare the versions with the closest matching definition and name the one you used.
+- Different names for the same idea are comparable (Apple's "total net sales" is its total revenue).
+- Check units before ranking: $11,308 million is $11.308 billion.
+- For a combined ratio, loss ratio, or expense ratio, LOWER is better.
+- Be concise."""
+
+
+def compare_node(state: RAGState) -> dict:
+    """Runs once, after every research_company branch has finished."""
+    results = sorted(state["company_results"], key=lambda r: r["company"])
+    findings = "\n\n".join(f"{r['company']} ({r['question']}):\n{r['answer']}" for r in results)
+
+    response = openai_client.chat.completions.create(
+        model="gpt-4o-mini",
+        messages=[
+            {"role": "system", "content": COMPARE_SYSTEM_PROMPT},
+            {"role": "user", "content": f"Question: {state['original_query']}\n\nFindings:\n{findings}"},
+        ],
+        temperature=0,
+    )
+    return {
+        "answer": response.choices[0].message.content,
+        "sources": [source for r in results for source in r["sources"]],
+        "route": "compare",
+    }
+
+
 # ---- Node 7: Save the answer to the conversation ----
 
 def record_turn_node(state: RAGState) -> dict:
@@ -562,6 +666,8 @@ def build_graph(checkpointer=None):
     graph.add_node("generate_table", generate_table_node)
     graph.add_node("generate_prose", generate_prose_node)
     graph.add_node("generate_mixed", generate_mixed_node)
+    graph.add_node("research_company", research_company_node)
+    graph.add_node("compare", compare_node)
     graph.add_node("record_turn", record_turn_node)
 
     graph.set_entry_point("contextualize")
@@ -574,8 +680,12 @@ def build_graph(checkpointer=None):
             "retry": "extract_query",
             "clarify": "clarify",
             "proceed": "detect_ambiguity",   # was "rewrite"
+            "research_company": "research_company",  # reached through Send
         },
     )
+
+    graph.add_edge("research_company", "compare")
+    graph.add_edge("compare", "record_turn")
 
     graph.add_edge("clarify", "record_turn")
     graph.add_edge("detect_ambiguity", "rewrite")   # new
@@ -605,7 +715,8 @@ def build_graph(checkpointer=None):
 
 # One-off questions keep nothing. Chat questions share one in-memory
 # checkpointer, so conversations last until the Python process stops.
-single_turn_app = build_graph()
+# checkpointer=False also stops company research inside a chat from being saved.
+single_turn_app = build_graph(checkpointer=False)
 chat_app = build_graph(checkpointer=InMemorySaver())
 
 
@@ -633,6 +744,8 @@ def _new_turn(query, company=None):
         "route": None,
         "answer": None,
         "sources": [],
+        "sub_questions": [],
+        "company_results": None,  # None clears it (see collect_results)
     }
 
 

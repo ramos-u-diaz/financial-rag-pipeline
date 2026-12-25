@@ -38,7 +38,7 @@
         "name": "follow-up that becomes a comparison",
         "turns": [
             {"question": "What was Progressive's net income in 2025?", "company": "Progressive", "expected_answer": "11,308"},
-            {"question": "Is that higher than Allstate's?", "company": "multiple"}
+            {"question": "Is that higher than Allstate's?", "company": "multiple", "expected_answer": ["11,308", "Allstate"]}
         ]
     },
     {
@@ -47,6 +47,43 @@
             {"question": "What was the net income?", "company": "unspecified", "expected_answer": "clarif"},
             {"question": "Apple", "company": "Apple", "expected_answer": "112,010"},
             {"question": "What about Progressive?", "company": "Progressive", "expected_answer": "11,308"}
+        ]
+    },
+    {
+        "name": "compare two companies",
+        "turns": [
+            {"question": "Which company had higher net income in 2025, Allstate or Progressive?", "company": "multiple", "expected_answer": ["11,308", "10,266|10,282|10,165"]}
+        ]
+    },
+    {
+        "name": "compare all three, none named",
+        "turns": [
+            {"question": "Which company had the highest total revenue in 2025?", "company": "multiple", "expected_answer": ["416,161", "87,671", "67,685"]}
+        ]
+    },
+    {
+        "name": "comparison without a year uses the latest filing",
+        "turns": [
+            {"question": "Compare net income for Allstate and Progressive.", "company": "multiple", "expected_answer": ["11,308", "10,266|10,282|10,165"]}
+        ]
+    },
+    {
+        "name": "compare a ratio",
+        "turns": [
+            {"question": "Compare the combined ratio between Allstate and Progressive.", "company": "multiple", "expected_answer": ["87.4", "Allstate"]}
+        ]
+    },
+    {
+        "name": "two metrics of one company is not a company comparison",
+        "turns": [
+            {"question": "Compare Apple's net income to its total operating expenses in 2025.", "company": "Apple", "expected_answer": ["112,010", "62,151"]}
+        ]
+    },
+    {
+        "name": "second comparison does not reuse the first one's results",
+        "turns": [
+            {"question": "Compare Apple and Allstate net income in 2025.", "company": "multiple", "expected_answer": ["112,010"]},
+            {"question": "Now compare Allstate and Progressive.", "company": "multiple", "expected_answer": ["11,308"]}
         ]
     }
 ]
