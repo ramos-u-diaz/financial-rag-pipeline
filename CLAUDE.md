@@ -16,6 +16,10 @@ system is fully built out.
 - eval/evaluate.py (imports ask() from graph.py), eval/ground_truth.json (13 Qs)
 - eval/evaluate_conversations.py + conversations.json: multi-turn tests (optional arg = repeats)
 - chat.py: terminal chat for trying the agent by hand
+- src/api/main.py: FastAPI (POST /query with optional company, thread_id); streamlit_app.py: chat page
+- docker-compose.yml: api (Dockerfile) + ui (Dockerfile.ui); run with `docker compose up --build`
+- requirements-api.txt / requirements-ui.txt are pinned for the containers; requirements.txt adds dev tools.
+  A new runtime import in src/ must be added to requirements-api.txt
 
 ## Current graph
 contextualize (history -> standalone question) -> extract_query (tool calling + Pydantic, retry loop) -> clarify | detect_ambiguity
@@ -42,9 +46,10 @@ the statutory ratio), and the scorer now accepts correctly rounded billions (Q7)
 
 ## Roadmap
 1. Done: eval cleanup, LangSmith tracing, multi-turn conversation,
-   multi-company comparisons (fan-out)
-2. Next: connect API, Streamlit UI, and Docker to the agent (they still use the old rag.ask())
-3. Retrieval tuning: more eval questions first, then LLM query rewrite, table chunk context,
+   multi-company comparisons (fan-out), API + chat page + Docker running locally
+2. AWS deployment predates the agent (current status not checked). Before redeploying: API needs ~750 MB RAM, and chat history is
+   in memory (lost on restart, not shared between copies), so it needs a database checkpointer
+3. Next: retrieval tuning: more eval questions first, then LLM query rewrite, table chunk context,
    embedding model, Auto-Merging Retriever (LlamaIndex)
 4. README and resume polish
 Optional: MCP, ChromaDB

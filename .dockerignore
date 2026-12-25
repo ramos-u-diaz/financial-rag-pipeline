@@ -1,7 +1,12 @@
 venv/
 .env
+*.pem
 .git/
-__pycache__/
-*.pyc
 .gitignore
+.vscode/
+**/__pycache__/
+**/*.pyc
 notebooks/
+eval/
+data/raw/
+src/data/

@@ -1,0 +1,4 @@
+# Packages for the chat page container
+streamlit==1.56.0
+requests==2.33.1
+python-dotenv==1.2.2
