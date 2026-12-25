@@ -1,7 +1,10 @@
 import json
 import re
-from typing import TypedDict, Optional, Literal
+from typing import Annotated, TypedDict, Optional, Literal
+from langchain_core.messages import AIMessage, AnyMessage, HumanMessage
+from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import StateGraph, END
+from langgraph.graph.message import add_messages
 from pydantic import BaseModel, ValidationError
 
 
@@ -15,9 +18,14 @@ from src.retrieval.rag import (
 
 
 class RAGState(TypedDict):
+    # Carries over between turns. add_messages appends instead of overwriting.
+    messages: Annotated[list[AnyMessage], add_messages]
+
+    # Everything below belongs to ONE question and is reset by _new_turn().
     query: str
     original_query: str
-    company: Optional[str]
+    company_override: Optional[str]  # set by the caller (e.g. a UI dropdown)
+    company: Optional[str]           # worked out from the question
     year: Optional[int]              # NEW
     metric_as_written: Optional[str]
     metric: Optional[str]            # NEW
@@ -126,7 +134,7 @@ def extract_query_node(state: RAGState) -> RAGState:
     tool_call = response.choices[0].message.tool_calls[0]
     args = json.loads(tool_call.function.arguments)
 
-    manual_company = state.get("company") if state.get("company") in KNOWN_COMPANIES else None
+    manual_company = state.get("company_override") if state.get("company_override") in KNOWN_COMPANIES else None
 
     try:
         validated = FinancialQuerySchema(**args)
@@ -482,9 +490,16 @@ def _build_sources(chunks):
     ]
 
 
+# ---- Node 7: Save the answer to the conversation ----
+
+def record_turn_node(state: RAGState) -> dict:
+    """Every path ends here, so clarifying questions are remembered too."""
+    return {"messages": [AIMessage(content=state["answer"])]}
+
+
 # ---- Graph assembly ----
 
-def build_graph():
+def build_graph(checkpointer=None):
     graph = StateGraph(RAGState)
 
     graph.add_node("extract_query", extract_query_node)
@@ -498,6 +513,7 @@ def build_graph():
     graph.add_node("generate_table", generate_table_node)
     graph.add_node("generate_prose", generate_prose_node)
     graph.add_node("generate_mixed", generate_mixed_node)
+    graph.add_node("record_turn", record_turn_node)
 
     graph.set_entry_point("extract_query")
 
@@ -511,7 +527,7 @@ def build_graph():
         },
     )
 
-    graph.add_edge("clarify", END)
+    graph.add_edge("clarify", "record_turn")
     graph.add_edge("detect_ambiguity", "rewrite")   # new
     graph.add_edge("rewrite", "retrieve")
     graph.add_edge("retrieve", "guardrail")
@@ -528,35 +544,61 @@ def build_graph():
         },
     )
 
-    graph.add_edge("generate_table", END)
-    graph.add_edge("generate_prose", END)
-    graph.add_edge("generate_mixed", END)
+    graph.add_edge("generate_table", "record_turn")
+    graph.add_edge("generate_prose", "record_turn")
+    graph.add_edge("generate_mixed", "record_turn")
 
-    return graph.compile()
+    graph.add_edge("record_turn", END)
+
+    return graph.compile(checkpointer=checkpointer)
 
 
-def ask(query, company=None):
+# One-off questions keep nothing. Chat questions share one in-memory
+# checkpointer, so conversations last until the Python process stops.
+single_turn_app = build_graph()
+chat_app = build_graph(checkpointer=InMemorySaver())
+
+
+def _new_turn(query, company=None):
     """
-    company: optional manual override. If provided, skipped by extraction
-    and used as-is. If None (default), extract_query_node derives it from
-    the question itself.
+    Input for one question. The checkpointer restores the previous turn's
+    state, so every per-question field must be reset here or it leaks into
+    the next question. `messages` is the exception: it gets appended to.
     """
-    app = build_graph()
-    result = app.invoke({
+    return {
+        "messages": [HumanMessage(content=query)],
         "query": query,
         "original_query": query,
-        "company": company,          # None triggers extraction; a value skips it
+        "company_override": company,
+        "company": None,
         "year": None,
+        "metric_as_written": None,
         "metric": None,
         "validation_error": None,
         "retry_count": 0,
         "is_ambiguous": False,
         "ambiguity_note": None,
+        "ambiguous_term": None,
         "chunks": [],
         "route": None,
         "answer": None,
         "sources": [],
-    })
+    }
+
+
+def ask(query, company=None, thread_id=None):
+    """
+    company: optional manual override. If None (default), extract_query_node
+    works it out from the question.
+    thread_id: optional conversation ID. Questions with the same thread_id
+    share a message history. If None, the question stands alone.
+    """
+    turn = _new_turn(query, company)
+    if thread_id:
+        result = chat_app.invoke(turn, config={"configurable": {"thread_id": thread_id}})
+    else:
+        result = single_turn_app.invoke(turn)
+
     return {
         "question": query,
         "answer": result["answer"],
