@@ -58,8 +58,8 @@
     {
         "category" : "terminology", 
         "question": "What was the combined ratio for Progressive's total underwriting operations in 2025?",
-        "expected_answer": "87.1",
-        "notes": "Combined ratio was 87.1% for total underwriting operations",
+        "expected_answer": "87.4",
+        "notes": "GAAP combined ratio was 87.4 for total underwriting operations (p114). The 87.1 on p149 is the statutory combined ratio, a different metric",
         "company": "Progressive"
     },
     {

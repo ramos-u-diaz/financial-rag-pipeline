@@ -14,18 +14,37 @@ def load_ground_truth(path):
         return json.load(f)
 
 
+NUMBER_PATTERN = re.compile(r'(?<![\d.,])(\d[\d,]*(?:\.\d+)?)(?:\s*(billion))?', re.IGNORECASE)
+
+
 def score_answer(answer, expected):
     """
     Checks if the expected value appears in the answer.
-    Strips formatting so $416,161 matches 416,161 matches 416161.
-    """
-    def normalize(text):
-        text = text.lower().replace(',', '').replace('$', '').replace('%', '').strip()
-        # Collapse "11.308 billion" style decimals down to a comparable digit string
-        text = re.sub(r'(\d+)\.(\d+)\s*billion', lambda m: m.group(1) + m.group(2).ljust(3, '0'), text)
-        return text
 
-    return normalize(expected) in normalize(answer)
+    Text answers (e.g. "Progressive"): case-insensitive substring match.
+    Numeric answers: compared as whole numbers, so 87.1 does not match 587.1.
+    Dollar figures in ground truth are in millions, so "$67.69 billion" matches
+    67,685 if it is a correct rounding with at least 4 significant digits.
+    """
+    if not re.fullmatch(r'[\d,]+(?:\.\d+)?', expected):
+        return expected.lower() in answer.lower()
+
+    target = float(expected.replace(',', ''))
+    is_dollar_figure = ',' in expected
+
+    for number, billion in NUMBER_PATTERN.findall(answer):
+        number = number.replace(',', '')
+        if not billion:
+            if float(number) == target:
+                return True
+        elif is_dollar_figure:
+            decimals = len(number.partition('.')[2])
+            sig_digits = len(number.replace('.', '').lstrip('0'))
+            max_rounding_error = 1000 * 10 ** -decimals / 2
+            if sig_digits >= 4 and abs(float(number) * 1000 - target) <= max_rounding_error + 1e-6:
+                return True
+
+    return False
 
 
 def run_evaluation(ground_truth_path):
