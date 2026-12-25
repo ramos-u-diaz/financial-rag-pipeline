@@ -3,13 +3,14 @@ from dotenv import load_dotenv
 from sentence_transformers import SentenceTransformer, CrossEncoder
 from pinecone import Pinecone
 from openai import OpenAI
+from langsmith.wrappers import wrap_openai
 from src.retrieval.hybrid_search import bm25_search, reciprocal_rank_fusion
 
 load_dotenv()
 
 embedding_model = SentenceTransformer('all-MiniLM-L6-v2')
 reranker = CrossEncoder('cross-encoder/ms-marco-MiniLM-L-6-v2')    # ← new
-openai_client = OpenAI()
+openai_client = wrap_openai(OpenAI())    # logs prompts + token usage to LangSmith when LANGSMITH_TRACING=true
 pc = Pinecone(api_key=os.getenv("PINECONE_API_KEY"))
 index = pc.Index(os.getenv("PINECONE_INDEX_NAME"))
 
