@@ -1,40 +1,41 @@
+import logging
+from typing import Literal, Optional
+
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
-from dotenv import load_dotenv
-from typing import Optional
-import sys
-import os
 
-sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from src.agents.graph import ask
 
-from retrieval.rag import ask
-
-load_dotenv()
+logger = logging.getLogger("uvicorn.error")
 
 app = FastAPI(
     title="Financial RAG Pipeline",
-    description="Question answering system for SEC 10-K filings",
-    version="3.0.0"
+    description="Conversational question answering over SEC 10-K filings",
+    version="4.0.0"
 )
 
 
 class QueryRequest(BaseModel):
     question: str
-    company: Optional[str] = None
+    company: Optional[Literal["Apple", "Allstate", "Progressive"]] = None
+    thread_id: Optional[str] = None  # same ID = same conversation; omit for a one-off question
 
 
 class SourceModel(BaseModel):
     source: str
     company: str
-    page_number: float
-    similarity_score: float
-    rerank_score: float              # ← new
+    page_number: int
+    chunk_type: Optional[str] = None
+    rerank_score: float
 
 
 class QueryResponse(BaseModel):
     question: str
+    standalone_question: str  # how the agent understood a follow-up
     answer: str
     company_filter: Optional[str]
+    route: Optional[str]
+    thread_id: Optional[str]
     sources: list[SourceModel]
 
 
@@ -46,36 +47,19 @@ def health_check():
 @app.post("/query", response_model=QueryResponse)
 def query(request: QueryRequest):
     """
-    Takes a question and optional company filter, runs it through
-    the RAG pipeline, returns an answer with citations.
+    Runs a question through the LangGraph agent and returns a cited answer.
 
-    company options: "Apple", "Allstate", "Progressive", or omit for all.
+    company: optional filter. Leave it out and the agent works it out.
+    thread_id: send the same ID with each question to have a conversation.
     """
     if not request.question.strip():
-        raise HTTPException(
-            status_code=400,
-            detail="Question cannot be empty"
-        )
+        raise HTTPException(status_code=400, detail="Question cannot be empty")
 
     try:
-        result = ask(request.question, company=request.company)
-        return QueryResponse(
-            question=result["question"],
-            answer=result["answer"],
-            company_filter=result["company_filter"],
-            sources=[
-                SourceModel(
-                    source=s["source"],
-                    company=s["company"],
-                    page_number=s["page_number"],
-                    similarity_score=s["similarity_score"],
-                    rerank_score=s["rerank_score"]          # ← new
-                )
-                for s in result["sources"]
-            ]
-        )
-    except Exception as e:
-        raise HTTPException(
-            status_code=500,
-            detail=f"Pipeline error: {str(e)}"
-        )
+        result = ask(request.question, company=request.company, thread_id=request.thread_id)
+    except Exception:
+        # Full details go to the server log, not to the caller
+        logger.exception("Pipeline error")
+        raise HTTPException(status_code=500, detail="Something went wrong while answering the question")
+
+    return QueryResponse(**result, thread_id=request.thread_id)

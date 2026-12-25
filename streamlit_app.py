@@ -1,104 +1,94 @@
-import streamlit as st
-import requests
 import os
+import uuid
+
+import requests
+import streamlit as st
 from dotenv import load_dotenv
 
 load_dotenv()
 
-# Switch between local and EC2 depending on whether EC2 is running
-#API_URL = os.getenv("API_URL", "http://localhost:8000")
-API_URL = os.getenv("API_URL", "http://18.216.128.27:8000")
+# Set API_URL in .env to use a deployed API instead of the local one
+API_URL = os.getenv("API_URL", "http://localhost:8000")
 
-st.set_page_config(
-    page_title="Financial Document Q&A",
-    page_icon="📊",
-    layout="centered"
-)
+
+def start_new_chat():
+    st.session_state.thread_id = str(uuid.uuid4())
+    st.session_state.messages = []
+
+
+def ask_api(question, company):
+    """Returns a chat message dict with the answer, or with an error to display."""
+    try:
+        response = requests.post(
+            f"{API_URL}/query",
+            json={"question": question, "company": company, "thread_id": st.session_state.thread_id},
+            timeout=90,  # comparisons research several companies
+        )
+        response.raise_for_status()
+        result = response.json()
+    except requests.exceptions.ConnectionError:
+        return {"role": "assistant", "error": f"Could not reach the API at {API_URL}. Is it running?"}
+    except requests.exceptions.Timeout:
+        return {"role": "assistant", "error": "The request timed out. Please try again."}
+    except requests.exceptions.RequestException:
+        return {"role": "assistant", "error": f"The API returned an error ({response.status_code})."}
+
+    return {
+        "role": "assistant",
+        "content": result["answer"],
+        "understood_as": result["standalone_question"] if result["standalone_question"] != question else None,
+        "sources": result["sources"],
+    }
+
+
+def escape_dollars(text):
+    """Streamlit treats $...$ as a math formula, which garbles dollar amounts."""
+    return text.replace("$", "\\$")
+
+
+def show_message(message):
+    with st.chat_message(message["role"]):
+        if message.get("error"):
+            st.error(message["error"])
+            return
+        if message.get("understood_as"):
+            st.caption(f"Understood as: {escape_dollars(message['understood_as'])}")
+        st.markdown(escape_dollars(message["content"]))
+
+        # Several chunks can come from one page, so list each page once
+        pages = sorted({(s["company"], s["page_number"]) for s in message.get("sources", [])})
+        if pages:
+            with st.expander("Pages searched"):
+                for company in sorted({c for c, _ in pages}):
+                    st.markdown(f"**{company} 10-K:** " + ", ".join(str(p) for c, p in pages if c == company))
+
+
+st.set_page_config(page_title="Financial Document Q&A", page_icon="📊", layout="centered")
+
+if "thread_id" not in st.session_state:
+    start_new_chat()
+
+with st.sidebar:
+    st.button("New chat", on_click=start_new_chat, use_container_width=True)
+    selected_company = st.selectbox(
+        "Company",
+        options=["Auto-detect", "Apple", "Allstate", "Progressive"],
+        help="Auto-detect works out the company from your question. Pick one to search only that filing.",
+    )
+    st.markdown("**Documents:** 2025 10-K filings from Apple, Allstate, and Progressive")
 
 st.title("📊 Financial Document Q&A")
-st.markdown("""
-Ask questions about SEC 10-K filings from Apple, Allstate, and Progressive.
-Answers are grounded in the actual documents with page citations.
-""")
+st.caption('Try "Which company had the highest revenue in 2025?", then "What about net income?"')
 
-st.divider()
+for message in st.session_state.messages:
+    show_message(message)
 
-with st.expander("📁 Documents in the knowledge base"):
-    st.markdown("""
-    - **Apple 10-K 2025** — Annual Report filed with the SEC (Oct 2025)
-    - **Allstate 10-K 2025** — Annual Report filed with the SEC (Feb 2026)
-    - **Progressive 10-K 2025** — Annual Report filed with the SEC (Feb 2026)
-    """)
+if question := st.chat_input("Ask about a 10-K filing"):
+    user_message = {"role": "user", "content": question}
+    st.session_state.messages.append(user_message)
+    show_message(user_message)
 
-st.divider()
-
-# Company filter dropdown
-company_options = ["All Companies", "Apple", "Allstate", "Progressive"]
-selected_company = st.selectbox(
-    "Filter by company:",
-    options=company_options,
-    help="Restrict answers to a specific company, or search across all documents"
-)
-
-# Convert "All Companies" to None for the API
-company_filter = None if selected_company == "All Companies" else selected_company
-
-# Question input
-question = st.text_input(
-    "Your question:",
-    placeholder="e.g. What was net income in 2025?",
-    help="Ask anything about the financial documents above"
-)
-
-if st.button("Ask", type="primary", use_container_width=True):
-    if not question.strip():
-        st.warning("Please enter a question first.")
-    else:
-        with st.spinner("Searching documents and generating answer..."):
-            try:
-                response = requests.post(
-                    f"{API_URL}/query",
-                    json={
-                        "question": question,
-                        "company": company_filter    # ← None or company name
-                    },
-                    timeout=30
-                )
-
-                if response.status_code == 200:
-                    result = response.json()
-
-                    # Show which filter was applied
-                    if result["company_filter"]:
-                        st.info(f"Filtered to: {result['company_filter']} documents only")
-
-                    st.markdown("### Answer")
-                    st.markdown(result["answer"])
-
-                    st.markdown("### Sources")
-                    for i, source in enumerate(result["sources"]):
-                        similarity_pct = round(source["similarity_score"] * 100, 1)
-                        st.markdown(
-                            f"**Source {i+1}:** {source['company']} — "
-                            f"{source['source']} — "
-                            f"Page {int(source['page_number'])} "
-                            f"*(relevance: {similarity_pct}%)*"
-                        )
-                else:
-                    st.error(f"API error: {response.status_code}")
-
-            except requests.exceptions.ConnectionError:
-                st.error("Could not connect to the API. Make sure the server is running.")
-            except requests.exceptions.Timeout:
-                st.error("Request timed out. The API may be busy.")
-            except Exception as e:
-                st.error(f"Unexpected error: {str(e)}")
-
-st.divider()
-
-st.markdown("""
-<div style='text-align: center; color: gray; font-size: 0.8em;'>
-Built with FastAPI · Pinecone · OpenAI GPT-4o-mini · Amazon Bedrock · Amazon EC2<br>
-Answers are grounded in retrieved document chunks only.
-</div>
-""", unsafe_allow_html=True)
+    with st.spinner("Searching the filings..."):
+        reply = ask_api(question, None if selected_company == "Auto-detect" else selected_company)
+    st.session_state.messages.append(reply)
+    show_message(reply)
