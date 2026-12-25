@@ -14,10 +14,15 @@ system is fully built out.
 - src/retrieval/hybrid_search.py: BM25 + RRF (k=60)
 - src/ingestion/ingest.py, src/embeddings/embed.py
 - eval/evaluate.py (imports ask() from graph.py), eval/ground_truth.json (13 Qs)
+- eval/evaluate_conversations.py + conversations.json: multi-turn tests (optional arg = repeats)
+- chat.py: terminal chat for trying the agent by hand
 
 ## Current graph
-extract_query (tool calling + Pydantic, retry loop) -> clarify | detect_ambiguity
+contextualize (history -> standalone question) -> extract_query (tool calling + Pydantic, retry loop) -> clarify | detect_ambiguity
 -> rewrite -> retrieve -> guardrail -> aggregator -> route -> generate_{table,prose,mixed}
+-> record_turn (saves the answer to messages)
+- ask(..., thread_id=X) shares history via an in-memory checkpointer; no thread_id = standalone
+- only `messages` persists between turns; new per-question state fields must be reset in _new_turn()
 - company resolves to a name, "multiple" (unfiltered), or "unspecified" (clarify)
 - missing year defaults to MOST_RECENT_FILING_YEAR; ask(query, company=None) override optional
 - retrieval pool widens (30/20) when question is flagged ambiguous
@@ -28,10 +33,15 @@ the statutory ratio), and the scorer now accepts correctly rounded billions (Q7)
 - Q12 open, real miss: answers 63.5 (p44 table), expected consolidated 63.8 (p40)
 - Q4 flaky: same chunks, but sometimes answers Products margin (36.8) instead of total (46.9)
 - Q10 is a weak test: passes if the answer mentions "Progressive" at all
+- "R&D" fails (not in the 13): extraction returns metric_as_written "R&D spend", which is not in
+  the question, so the regex rewrite never swaps in the filing term. Fix with an LLM-written search query
 - Q6 root cause was reranker under-scoring, not RRF
 
 ## Roadmap
-1. Multi-turn conversation state (MessagesState): clarify_node currently loses the original question
-2. Auto-Merging Retriever (LlamaIndex)
-3. Observability (LangSmith)
-4. Later: query decomposition/fan-out for multi-company comparisons, MCP, UI, ChromaDB
+1. Done: eval cleanup, LangSmith tracing, multi-turn conversation
+2. Next: query decomposition/fan-out for multi-company comparisons
+3. Connect API, Streamlit UI, and Docker to the agent (they still use the old rag.ask())
+4. Retrieval tuning: more eval questions first, then LLM query rewrite, table chunk context,
+   embedding model, Auto-Merging Retriever (LlamaIndex)
+5. README and resume polish
+Optional: MCP, ChromaDB

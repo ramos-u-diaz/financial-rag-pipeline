@@ -1,0 +1,52 @@
+[
+    {
+        "name": "reply to a clarifying question",
+        "turns": [
+            {"question": "What was the net income?", "company": "unspecified", "expected_answer": "clarif"},
+            {"question": "Apple", "company": "Apple", "expected_answer": "112,010"}
+        ]
+    },
+    {
+        "name": "clarify, then a one-word reply for a table lookup",
+        "turns": [
+            {"question": "What were total revenues in 2025?", "company": "unspecified", "expected_answer": "clarif"},
+            {"question": "Allstate", "company": "Allstate", "expected_answer": "67,685"}
+        ]
+    },
+    {
+        "name": "same metric, different company",
+        "turns": [
+            {"question": "What was Apple's net income in 2025?", "company": "Apple", "expected_answer": "112,010"},
+            {"question": "What about Progressive?", "company": "Progressive", "expected_answer": "11,308"}
+        ]
+    },
+    {
+        "name": "same company, different metric",
+        "turns": [
+            {"question": "How much did Apple spend on R&D in 2025?", "company": "Apple", "expected_answer": "34,550"},
+            {"question": "And what were its total operating expenses?", "company": "Apple", "expected_answer": "62,151"}
+        ]
+    },
+    {
+        "name": "full question on a new topic ignores the history",
+        "turns": [
+            {"question": "What was Progressive's net income in 2025?", "company": "Progressive", "expected_answer": "11,308"},
+            {"question": "What were Apple's total net sales in 2025?", "company": "Apple", "expected_answer": "416,161"}
+        ]
+    },
+    {
+        "name": "follow-up that becomes a comparison",
+        "turns": [
+            {"question": "What was Progressive's net income in 2025?", "company": "Progressive", "expected_answer": "11,308"},
+            {"question": "Is that higher than Allstate's?", "company": "multiple"}
+        ]
+    },
+    {
+        "name": "year is not copied from an earlier answer",
+        "turns": [
+            {"question": "What was the net income?", "company": "unspecified", "expected_answer": "clarif"},
+            {"question": "Apple", "company": "Apple", "expected_answer": "112,010"},
+            {"question": "What about Progressive?", "company": "Progressive", "expected_answer": "11,308"}
+        ]
+    }
+]

@@ -80,6 +80,54 @@ For "metric": extract the core financial term being asked about (e.g. "net incom
 """
 
 
+CONTEXTUALIZE_SYSTEM_PROMPT = """You rewrite the user's latest message in a conversation about SEC 10-K filings into ONE standalone question.
+
+Rules:
+- Fill in only what is missing (company, metric, year), using the most recent relevant messages.
+- If the assistant just asked for clarification, combine the user's reply with their earlier question.
+- If the latest message is already a complete question, return it unchanged.
+- Take the company, metric, and year only from what the USER wrote, never from figures or dates in the assistant's answers. If the user gave no year, do not add one.
+- If something is missing and the conversation does not provide it, leave it out. Never guess a company.
+- Do NOT answer the question. Return only the rewritten question.
+
+Examples:
+- User asked "What was the net income?", assistant asked which company, user says "Apple" -> What was Apple's net income?
+- User asked "What was Apple's net income in 2025?", then says "What about Progressive?" -> What was Progressive's net income in 2025?
+"""
+
+MAX_HISTORY_MESSAGES = 6  # last 3 question/answer pairs
+
+
+# ---- Node 0: Turn a follow-up into a standalone question ----
+
+def contextualize_node(state: RAGState) -> dict:
+    """
+    Uses the chat history to fill in what a follow-up leaves out, so every
+    later node can treat it like a normal single question. The first message
+    of a conversation has no history, so it skips the LLM call.
+    """
+    history = state["messages"][-(MAX_HISTORY_MESSAGES + 1):]
+    if len(history) <= 1:
+        return {}
+
+    response = openai_client.chat.completions.create(
+        model="gpt-4o-mini",
+        messages=[
+            {"role": "system", "content": CONTEXTUALIZE_SYSTEM_PROMPT},
+            {"role": "user", "content": (
+                "Conversation:\n"
+                + "\n".join(f"{m.type}: {m.content}" for m in history[:-1])
+                + f"\n\nLatest message: {history[-1].content}"
+            )},
+        ],
+        temperature=0,
+    )
+    standalone = (response.choices[0].message.content or "").strip()
+    if not standalone:
+        return {}
+    return {"query": standalone, "original_query": standalone}
+
+
 # ---- Node 1: Analyzer tool ----
 
 EXTRACT_QUERY_TOOL = {
@@ -502,6 +550,7 @@ def record_turn_node(state: RAGState) -> dict:
 def build_graph(checkpointer=None):
     graph = StateGraph(RAGState)
 
+    graph.add_node("contextualize", contextualize_node)
     graph.add_node("extract_query", extract_query_node)
     graph.add_node("clarify", clarify_node)
     graph.add_node("detect_ambiguity", detect_ambiguity_node)
@@ -515,7 +564,8 @@ def build_graph(checkpointer=None):
     graph.add_node("generate_mixed", generate_mixed_node)
     graph.add_node("record_turn", record_turn_node)
 
-    graph.set_entry_point("extract_query")
+    graph.set_entry_point("contextualize")
+    graph.add_edge("contextualize", "extract_query")
 
     graph.add_conditional_edges(
         "extract_query",
@@ -601,6 +651,7 @@ def ask(query, company=None, thread_id=None):
 
     return {
         "question": query,
+        "standalone_question": result["original_query"],
         "answer": result["answer"],
         "company_filter": result.get("company"),
         "route": result["route"],
