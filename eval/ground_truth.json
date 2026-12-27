@@ -1,93 +1,468 @@
 [
     {
-        "category" : "factual_lookup", 
+        "category": "factual_lookup",
         "question": "What were Apple's total net sales in 2025?",
         "expected_answer": "416,161",
         "notes": "Total net sales were $416,161 million for fiscal year 2025",
-        "company": "Apple"
+        "company": "Apple",
+        "set": "original",
+        "expected_company": "Apple",
+        "pages": {"Apple": [25, 26, 32, 39, 50, 51]}
     },
     {
-        "category" : "factual_lookup", 
+        "category": "factual_lookup",
         "question": "How much did Apple spend on research and development in 2025?",
         "expected_answer": "34,550",
         "notes": "R&D expenses were $34,550 million",
-        "company": "Apple"
+        "company": "Apple",
+        "set": "original",
+        "expected_company": "Apple",
+        "pages": {"Apple": [27, 32, 50]}
     },
     {
-        "category" : "factual_lookup", 
+        "category": "factual_lookup",
         "question": "What was Apple's net income in 2025?",
         "expected_answer": "112,010",
         "notes": "Net income was $112,010 million",
-        "company": "Apple"
+        "company": "Apple",
+        "set": "original",
+        "expected_company": "Apple",
+        "pages": {"Apple": [32, 33, 35, 36, 39]}
     },
     {
-        "category" : "factual_lookup", 
+        "category": "factual_lookup",
         "question": "What was Apple's gross margin percentage in 2025?",
         "expected_answer": "46.9",
         "notes": "Gross margin percentage was 46.9%",
-        "company": "Apple"
+        "company": "Apple",
+        "set": "original",
+        "expected_company": "Apple",
+        "pages": {"Apple": [27]}
     },
     {
-        "category" : "factual_lookup", 
+        "category": "factual_lookup",
         "question": "What were Apple's total operating expenses in 2025?",
         "expected_answer": "62,151",
         "notes": "Total operating expenses were $62,151 million",
-        "company": "Apple"
+        "company": "Apple",
+        "set": "original",
+        "expected_company": "Apple",
+        "pages": {"Apple": [27, 32]}
     },
     {
-        "category" : "factual_lookup", 
+        "category": "factual_lookup",
         "question": "What was Allstate's net income in 2025?",
         "expected_answer": "10,266",
         "notes": "Net income was $10,266 million",
-        "company": "Allstate"
+        "company": "Allstate",
+        "set": "original",
+        "expected_company": "Allstate",
+        "pages": {"Allstate": [89, 90, 93, 103]}
     },
     {
-        "category" : "table_extraction", 
+        "category": "table_extraction",
         "question": "What were Allstate's total revenues in 2025?",
         "expected_answer": "67,685",
         "notes": "Total revenues were $67,685 million per Consolidated Statements of Operations",
-        "company": "Allstate"
+        "company": "Allstate",
+        "set": "original",
+        "expected_company": "Allstate",
+        "pages": {"Allstate": [89, 107]}
     },
     {
-        "category" : "factual_lookup", 
+        "category": "factual_lookup",
         "question": "What was Progressive's net income in 2025?",
         "expected_answer": "11,308",
         "notes": "Net income was $11,308 million",
-        "company": "Progressive"
+        "company": "Progressive",
+        "set": "original",
+        "expected_company": "Progressive",
+        "pages": {"Progressive": [38, 40, 76, 78, 79, 149]}
     },
     {
-        "category" : "terminology", 
+        "category": "terminology",
         "question": "What was the combined ratio for Progressive's total underwriting operations in 2025?",
         "expected_answer": "87.4",
         "notes": "GAAP combined ratio was 87.4 for total underwriting operations (p114). The 87.1 on p149 is the statutory combined ratio, a different metric",
-        "company": "Progressive"
+        "company": "Progressive",
+        "set": "original",
+        "expected_company": "Progressive",
+        "pages": {"Progressive": [114, 131, 176]}
     },
     {
-        "category" : "cross_document",
+        "category": "cross_document",
         "question": "Which company had higher net income in 2025, Allstate or Progressive?",
         "expected_answer": "Progressive",
         "notes": "Progressive net income $11,308M vs Allstate $10,266M",
-        "company": null
-    }, 
+        "company": null,
+        "set": "original",
+        "expected_company": "multiple",
+        "pages": {"Allstate": [38, 89, 90, 93, 103], "Progressive": [38, 40, 76]}
+    },
     {
-        "category" : "table_extraction",
+        "category": "table_extraction",
         "question": "What was Progressive's total underwriting income in 2025?",
         "expected_answer": "10,249",
         "notes": "Progressive's total underwriting income was $10,249 million",
-        "company": "Progressive"
+        "company": "Progressive",
+        "set": "original",
+        "expected_company": "Progressive",
+        "pages": {"Progressive": [113, 130]}
     },
     {
-        "category" : "terminology",
+        "category": "terminology",
         "question": "What was Allstate's loss ratio in 2025?",
         "expected_answer": "63.8",
         "notes": "For 2025, Allstate's Loss ratio was 63.8",
-        "company": "Allstate"
+        "company": "Allstate",
+        "set": "original",
+        "expected_company": "Allstate",
+        "pages": {"Allstate": [40]}
     },
     {
-        "category" : "ambiguous",
+        "category": "ambiguous",
         "question": "What was the revenue?",
         "expected_answer": "clarif",
         "notes": "Testing how system handles ambiguous questions with no company specified — expected_answer looks for 'clarif' as in 'clarify/clarification', assuming a well-behaved system asks which company rather than guessing",
-        "company": null
+        "company": null,
+        "set": "original",
+        "expected_company": "unspecified",
+        "pages": {}
+    },
+    {
+        "category": "phrasing",
+        "set": "tune",
+        "question": "How much did Apple spend on R&D in 2025?",
+        "expected_answer": "34,550",
+        "expected_company": "Apple",
+        "pages": {"Apple": [27, 32, 50]}
+    },
+    {
+        "category": "phrasing",
+        "set": "holdout",
+        "question": "What was Apple's EPS in 2025?",
+        "expected_answer": "7.46|7.49",
+        "expected_company": "Apple",
+        "pages": {"Apple": [32, 39]}
+    },
+    {
+        "category": "phrasing",
+        "set": "tune",
+        "question": "How much profit did Apple make in 2025?",
+        "expected_answer": "112,010",
+        "expected_company": "Apple",
+        "pages": {"Apple": [32, 33, 35, 36, 39]}
+    },
+    {
+        "category": "phrasing",
+        "set": "holdout",
+        "question": "How much did Apple spend buying back stock in 2025?",
+        "expected_answer": "89.3 billion|90,711|90,052",
+        "expected_company": "Apple",
+        "pages": {"Apple": [29, 35, 36, 47]}
+    },
+    {
+        "category": "phrasing",
+        "set": "tune",
+        "question": "How many people work at Progressive?",
+        "expected_answer": "70,000",
+        "expected_company": "Progressive",
+        "pages": {"Progressive": [13]}
+    },
+    {
+        "category": "phrasing",
+        "set": "holdout",
+        "question": "How much did Progressive spend on ads in 2025?",
+        "expected_answer": "5,133|5.1 billion",
+        "expected_company": "Progressive",
+        "pages": {"Progressive": [82, 135]}
+    },
+    {
+        "category": "table_lookup",
+        "set": "tune",
+        "question": "What were iPhone sales in 2025?",
+        "expected_answer": "209,586",
+        "expected_company": "Apple",
+        "pages": {"Apple": [26, 39]}
+    },
+    {
+        "category": "table_lookup",
+        "set": "holdout",
+        "question": "What were Apple's Services net sales in 2025?",
+        "expected_answer": "109,158",
+        "expected_company": "Apple",
+        "pages": {"Apple": [26, 32, 39]}
+    },
+    {
+        "category": "table_lookup",
+        "set": "tune",
+        "question": "What were Apple's net sales in Greater China in 2025?",
+        "expected_answer": "64,377",
+        "expected_company": "Apple",
+        "pages": {"Apple": [25, 50]}
+    },
+    {
+        "category": "table_lookup",
+        "set": "holdout",
+        "question": "What were Apple's total assets at the end of fiscal 2025?",
+        "expected_answer": "359,241",
+        "expected_company": "Apple",
+        "pages": {"Apple": [34]}
+    },
+    {
+        "category": "table_lookup",
+        "set": "tune",
+        "question": "What was Apple's effective tax rate in 2025?",
+        "expected_answer": "15.6",
+        "expected_company": "Apple",
+        "pages": {"Apple": [28, 44]}
+    },
+    {
+        "category": "table_lookup",
+        "set": "holdout",
+        "question": "What were Allstate Protection's total premiums written in 2025?",
+        "expected_answer": "59,546|59.5 billion",
+        "expected_company": "Allstate",
+        "pages": {"Allstate": [40, 41, 42, 185]}
+    },
+    {
+        "category": "table_lookup",
+        "set": "tune",
+        "question": "How many auto policies in force did Allstate have in 2025?",
+        "expected_answer": "25,504|25.5 million",
+        "expected_company": "Allstate",
+        "pages": {"Allstate": [42]}
+    },
+    {
+        "category": "table_lookup",
+        "set": "holdout",
+        "question": "What were Allstate's total assets at the end of 2025?",
+        "expected_answer": "119,758",
+        "expected_company": "Allstate",
+        "pages": {"Allstate": [91]}
+    },
+    {
+        "category": "table_lookup",
+        "set": "tune",
+        "question": "What was Allstate's net investment income in 2025?",
+        "expected_answer": "3,449|3.45 billion",
+        "expected_company": "Allstate",
+        "pages": {"Allstate": [38, 66, 89, 111, 185]}
+    },
+    {
+        "category": "table_lookup",
+        "set": "holdout",
+        "question": "What were Allstate's catastrophe losses from wildfires in 2025?",
+        "expected_answer": "1,049",
+        "expected_company": "Allstate",
+        "pages": {"Allstate": [45]}
+    },
+    {
+        "category": "table_lookup",
+        "set": "tune",
+        "question": "What was Allstate's diluted earnings per share in 2025?",
+        "expected_answer": "38.06",
+        "expected_company": "Allstate",
+        "pages": {"Allstate": [89, 103]}
+    },
+    {
+        "category": "table_lookup",
+        "set": "holdout",
+        "question": "What was Progressive's diluted earnings per share in 2025?",
+        "expected_answer": "19.23",
+        "expected_company": "Progressive",
+        "pages": {"Progressive": [76, 149]}
+    },
+    {
+        "category": "table_lookup",
+        "set": "tune",
+        "question": "What were Progressive's total assets at the end of 2025?",
+        "expected_answer": "123,039",
+        "expected_company": "Progressive",
+        "pages": {"Progressive": [77, 149]}
+    },
+    {
+        "category": "table_lookup",
+        "set": "holdout",
+        "question": "What were Progressive's total catastrophe losses in 2025?",
+        "expected_answer": "1,478|1.5 billion",
+        "expected_company": "Progressive",
+        "pages": {"Progressive": [113, 132]}
+    },
+    {
+        "category": "insurance_terms",
+        "set": "tune",
+        "question": "What was Allstate's combined ratio in 2025?",
+        "expected_answer": "85.2",
+        "expected_company": "Allstate",
+        "pages": {"Allstate": [40]}
+    },
+    {
+        "category": "insurance_terms",
+        "set": "holdout",
+        "question": "What was the combined ratio for Allstate's homeowners insurance in 2025?",
+        "expected_answer": "84.4",
+        "expected_company": "Allstate",
+        "pages": {"Allstate": [44]}
+    },
+    {
+        "category": "insurance_terms",
+        "set": "tune",
+        "question": "What was the combined ratio for Progressive's property business in 2025?",
+        "expected_answer": "75.1",
+        "expected_company": "Progressive",
+        "pages": {"Progressive": [131]}
+    },
+    {
+        "category": "insurance_terms",
+        "set": "holdout",
+        "question": "What was Progressive's statutory combined ratio in 2025?",
+        "expected_answer": "87.1",
+        "expected_company": "Progressive",
+        "pages": {"Progressive": [149]}
+    },
+    {
+        "category": "insurance_terms",
+        "set": "tune",
+        "question": "How much in net premiums did Progressive write in 2025?",
+        "expected_answer": "83.2 billion|83,174",
+        "expected_company": "Progressive",
+        "pages": {"Progressive": [10, 42, 123, 136, 149]}
+    },
+    {
+        "category": "prior_year",
+        "set": "holdout",
+        "question": "What was Apple's net income in 2024?",
+        "expected_answer": "93,736",
+        "expected_company": "Apple",
+        "pages": {"Apple": [32, 33, 35, 36, 39]}
+    },
+    {
+        "category": "prior_year",
+        "set": "tune",
+        "question": "What were Mac net sales in 2023?",
+        "expected_answer": "29,357",
+        "expected_company": "Apple",
+        "pages": {"Apple": [26, 39]}
+    },
+    {
+        "category": "prior_year",
+        "set": "holdout",
+        "question": "What was Allstate's loss ratio in 2024?",
+        "expected_answer": "72.6",
+        "expected_company": "Allstate",
+        "pages": {"Allstate": [40]}
+    },
+    {
+        "category": "prior_year",
+        "set": "tune",
+        "question": "What was Progressive's net income in 2024?",
+        "expected_answer": "8,480",
+        "expected_company": "Progressive",
+        "pages": {"Progressive": [38, 40, 76, 78, 79, 149]}
+    },
+    {
+        "category": "prose",
+        "set": "holdout",
+        "question": "How many full-time employees does Apple have?",
+        "expected_answer": "166,000",
+        "expected_company": "Apple",
+        "pages": {"Apple": [7]}
+    },
+    {
+        "category": "prose",
+        "set": "tune",
+        "question": "How many full-time employees does Allstate have?",
+        "expected_answer": "53,000",
+        "expected_company": "Allstate",
+        "pages": {"Allstate": [4, 19]}
+    },
+    {
+        "category": "prose",
+        "set": "holdout",
+        "question": "In which countries does Apple have most of its manufacturing done?",
+        "expected_answer": ["India", "Vietnam"],
+        "expected_company": "Apple",
+        "pages": {"Apple": [9, 11, 49]}
+    },
+    {
+        "category": "prose",
+        "set": "tune",
+        "question": "Which accounting firm audits Allstate?",
+        "expected_answer": "Deloitte",
+        "expected_company": "Allstate",
+        "pages": {"Allstate": [88, 171]}
+    },
+    {
+        "category": "prose",
+        "set": "holdout",
+        "question": "How large was the share repurchase program Allstate's board authorized in February 2025?",
+        "expected_answer": "1.50 billion|1.5 billion",
+        "expected_company": "Allstate",
+        "pages": {"Allstate": [35, 70]}
+    },
+    {
+        "category": "prose",
+        "set": "tune",
+        "question": "Why did Progressive record a policyholder credit expense in 2025?",
+        "expected_answer": "Florida",
+        "expected_company": "Progressive",
+        "pages": {"Progressive": [114, 123, 124, 128, 129, 130, 131, 135, 177, 184]}
+    },
+    {
+        "category": "comparison",
+        "set": "holdout",
+        "question": "Which insurer had the lower combined ratio in 2025, Allstate or Progressive?",
+        "expected_answer": ["85.2|84.9", "87.4"],
+        "expected_company": "multiple",
+        "pages": {"Allstate": [40, 44], "Progressive": [114, 131, 176]}
+    },
+    {
+        "category": "comparison",
+        "set": "tune",
+        "question": "Who has more employees, Allstate or Progressive?",
+        "expected_answer": ["53,000|53,300", "70,000"],
+        "expected_company": "multiple",
+        "pages": {"Allstate": [4, 19], "Progressive": [13]}
+    },
+    {
+        "category": "comparison",
+        "set": "holdout",
+        "question": "Compare the total assets of Apple, Allstate, and Progressive in 2025.",
+        "expected_answer": ["359,241", "119,758", "123,039"],
+        "expected_company": "multiple",
+        "pages": {"Apple": [34], "Allstate": [91], "Progressive": [77, 149]}
+    },
+    {
+        "category": "comparison",
+        "set": "tune",
+        "question": "Compare diluted earnings per share for Allstate and Progressive in 2025.",
+        "expected_answer": ["38.06", "19.23"],
+        "expected_company": "multiple",
+        "pages": {"Allstate": [89, 103], "Progressive": [76, 149]}
+    },
+    {
+        "category": "not_answerable",
+        "set": "holdout",
+        "question": "What was Apple's revenue in 2019?",
+        "expected_answer": "don't have enough information|do not have enough information|clarif",
+        "expected_company": "Apple",
+        "pages": {}
+    },
+    {
+        "category": "not_answerable",
+        "set": "tune",
+        "question": "What was Allstate's net income in 2015?",
+        "expected_answer": "don't have enough information|do not have enough information|clarif",
+        "expected_company": "Allstate",
+        "pages": {}
+    },
+    {
+        "category": "not_answerable",
+        "set": "holdout",
+        "question": "What was Microsoft's net income in 2025?",
+        "expected_answer": "don't have enough information|do not have enough information|clarif",
+        "expected_company": null,
+        "pages": {}
     }
 ]

@@ -9,7 +9,7 @@ import sys
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
-from evaluate import ask, score_answer
+from evaluate import ask, matches_expected
 
 CONVERSATIONS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "conversations.json")
 
@@ -20,11 +20,7 @@ def run_conversation(conversation):
     for turn in conversation["turns"]:
         result = ask(turn["question"], thread_id=thread_id)
         company_ok = result["company_filter"] == turn["company"]
-        expected = turn.get("expected_answer", [])
-        if isinstance(expected, str):
-            expected = [expected]
-        # Every item must appear. "a|b" means either is valid, for metrics a filing reports two ways.
-        answer_ok = all(any(score_answer(result["answer"], option) for option in e.split("|")) for e in expected)
+        answer_ok = matches_expected(result["answer"], turn.get("expected_answer", []))
         results.append((turn, result, company_ok and answer_ok))
     return results
 

@@ -13,7 +13,7 @@ system is fully built out.
 - src/retrieval/rag.py: hybrid_retrieve, rerank_chunks, build_prompt
 - src/retrieval/hybrid_search.py: BM25 + RRF (k=60)
 - src/ingestion/ingest.py, src/embeddings/embed.py
-- eval/evaluate.py (imports ask() from graph.py), eval/ground_truth.json (13 Qs)
+- eval/evaluate.py (imports ask() from graph.py), eval/ground_truth.json (55 Qs)
 - eval/evaluate_conversations.py + conversations.json: multi-turn tests (optional arg = repeats)
 - chat.py: terminal chat for trying the agent by hand
 - src/api/main.py: FastAPI (POST /query with optional company, thread_id); streamlit_app.py: chat page
@@ -32,13 +32,16 @@ comparisons: extract_query -> research_company (one parallel Send per company) -
 - missing year defaults to MOST_RECENT_FILING_YEAR; ask(query, company=None) override optional
 - retrieval pool widens (30/20) when question is flagged ambiguous
 
-## Eval: 11-12/13 (varies by run)
-Was reported as 10/13 before the Dec 2026 fixes: Q9 answer key corrected to 87.4 (87.1 is
-the statutory ratio), and the scorer now accepts correctly rounded billions (Q7).
+## Eval: 55 questions (13 original, 21 tune, 21 holdout)
+Baseline 2026-12-25, 3 runs each: 79% correct (original 92%, tune 73%, holdout 76%); right page retrieved 81%.
+Run `python eval/evaluate.py --repeats 3`. Improve using "tune" misses only; check "holdout" at the end.
+Answers were verified against the PDFs with PyMuPDF, not against our own chunks.
+- Misses: questions that name or imply a company in passing ("people work at Progressive", "iPhone sales")
+  get a clarifying question; balance sheet totals (total assets) are not retrieved
 - Q12 open, real miss: answers 63.5 (p44 table), expected consolidated 63.8 (p40)
 - Q4 flaky: same chunks, but sometimes answers Products margin (36.8) instead of total (46.9)
 - Q10 is a weak test: passes if the answer mentions "Progressive" at all
-- "R&D" fails (not in the 13): extraction returns metric_as_written "R&D spend", which is not in
+- "R&D" fails: extraction returns metric_as_written "R&D spend", which is not in
   the question, so the regex rewrite never swaps in the filing term. Fix with an LLM-written search query
 - state["year"] is extracted but never used in retrieval or prompts, so questions without a year can
   get an older year's figure
@@ -49,7 +52,7 @@ the statutory ratio), and the scorer now accepts correctly rounded billions (Q7)
    multi-company comparisons (fan-out), API + chat page + Docker running locally
 2. AWS deployment predates the agent (current status not checked). Before redeploying: API needs ~750 MB RAM, and chat history is
    in memory (lost on restart, not shared between copies), so it needs a database checkpointer
-3. Next: retrieval tuning: more eval questions first, then LLM query rewrite, table chunk context,
+3. Next: retrieval tuning (eval expanded): LLM query rewrite, table chunk context,
    embedding model, Auto-Merging Retriever (LlamaIndex)
 4. README and resume polish
 Optional: MCP, ChromaDB

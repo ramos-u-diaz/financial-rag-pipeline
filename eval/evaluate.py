@@ -1,7 +1,20 @@
+"""
+Scores the agent against eval/ground_truth.json.
+
+    python eval/evaluate.py                      all questions, once
+    python eval/evaluate.py --repeats 3          answers vary between runs, so repeat to see real changes
+    python eval/evaluate.py --set tune           only one set
+
+Sets: "original" (first 13), "tune" (look at these while improving the system), and
+"holdout" (check only at the end, to see whether improvements carry over to new questions).
+"""
+import argparse
 import json
 import sys
 import os
 import re
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -10,7 +23,7 @@ from src.agents.graph import ask
 
 
 def load_ground_truth(path):
-    with open(path, 'r') as f:
+    with open(path, 'r', encoding='utf-8') as f:
         return json.load(f)
 
 
@@ -47,95 +60,100 @@ def score_answer(answer, expected):
     return False
 
 
-def run_evaluation(ground_truth_path):
-    """
-    Runs every question through the RAG pipeline and scores the results.
-    Company filter is applied per question when specified in ground truth.
-    """
-    ground_truth = load_ground_truth(ground_truth_path)
+def matches_expected(answer, expected):
+    """expected: one string, or a list where every item must appear. "a|b" means either one is fine."""
+    if isinstance(expected, str):
+        expected = [expected]
+    return all(any(score_answer(answer, option) for option in item.split("|")) for item in expected)
 
-    print("="*60)
-    print("RAG PIPELINE EVALUATION")
-    print("="*60)
 
-    results = []
-    correct = 0
-    category_stats = {}
+def found_right_page(sources, pages):
+    """True if retrieval returned a page containing the answer, for every company involved."""
+    retrieved = {(s["company"], int(s["page_number"])) for s in sources}
+    return all(any((company, p) in retrieved for p in numbers) for company, numbers in pages.items())
 
-    for i, item in enumerate(ground_truth):
-        category = item.get("category") 
-        company = item.get("company")   # None for cross-company questions
-        print(f"\nQuestion {i+1}/{len(ground_truth)}: {item['question']}")
-        if company:
-            print(f"Company filter: {company}")
 
-        # Run through the pipeline with company filter
-        result = ask(item['question'], company=company)
-        answer = result['answer']
+def evaluate_question(item):
+    try:
+        result = ask(item["question"], company=item.get("company"))
+    except Exception as e:  # one failed call should not lose the whole run
+        result = {"answer": f"ERROR: {e}", "company_filter": None, "standalone_question": "", "sources": []}
 
-        # Score it
-        passed = score_answer(answer, item['expected_answer'])
-
-        # Track by category stats
-        category_stats.setdefault(category, {"correct": 0, "total": 0})
-        category_stats[category]["total"] += 1
-
-        if passed:
-            correct += 1
-            category_stats[category]["correct"] += 1
-
-        results.append({
-            "question": item['question'],
-            "company_filter": company,
-            "expected": item['expected_answer'],
-            "answer": answer,
-            "passed": passed,
-            "sources_retrieved": [
-                f"{s['company']} | {s['source']} p{s['page_number']} (rerank: {s.get('rerank_score')})"
-                for s in result['sources']
-            ]
-        })
-
-        status = "✓ PASS" if passed else "✗ FAIL"
-        print(f"Status: {status}")
-        print(f"Expected to contain: {item['expected_answer']}")
-        print(f"Answer: {answer[:200]}...")
-
-    # Summary
-    score = correct / len(ground_truth) * 100
-    print("\n" + "="*60)
-    print("EVALUATION SUMMARY")
-    print("="*60)
-    print(f"Score: {correct}/{len(ground_truth)} ({score:.1f}%)")
-    print("\nBy Category:")
-    for category, stats in category_stats.items():
-        cat_score = stats["correct"] / stats["total"] * 100
-        print(f"  {category:<20}: {stats['correct']}/{stats['total']} ({cat_score:.1f}%)")
-
-    print("\nDetailed Results:")
-    for r in results:
-        status = "✓" if r['passed'] else "✗"
-        company_label = f"[{r['company_filter']}]" if r['company_filter'] else "[All]"
-        print(f"  {status} {company_label} {r['question']}")
-
-    output = {
-        "score": score,
-        "correct": correct,
-        "total": len(ground_truth),
-        "results": results, 
-        "category_stats": category_stats
+    return {
+        "question": item["question"],
+        "set": item["set"],
+        "category": item["category"],
+        "expected": item["expected_answer"],
+        "answer": result["answer"],
+        "passed": matches_expected(result["answer"], item["expected_answer"]),
+        # None = not applicable
+        "page_found": found_right_page(result["sources"], item["pages"]) if item["pages"] else None,
+        "company_ok": result["company_filter"] == item["expected_company"] if item["expected_company"] else None,
+        "company": result["company_filter"],
+        "pages_retrieved": sorted({f"{s['company']} p{int(s['page_number'])}" for s in result["sources"]}),
     }
 
-    from datetime import datetime
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    output_path = f"eval/evaluation_results_graph_{timestamp}.json"
 
-    with open(output_path, 'w') as f:
-        json.dump(output, f, indent=2)
+def rate(results, field="passed"):
+    values = [r[field] for r in results if r[field] is not None]
+    return f"{sum(values)}/{len(values)} ({sum(values) / len(values):.0%})" if values else "n/a"
 
+
+def print_groups(results, field):
+    for name in dict.fromkeys(r[field] for r in results):
+        group = [r for r in results if r[field] == name]
+        print(f"  {name:<18} answers {rate(group):<15} right page found {rate(group, 'page_found')}")
+
+
+def run_evaluation(ground_truth_path, repeats=1, only_set=None):
+    questions = [q for q in load_ground_truth(ground_truth_path) if only_set in (None, q["set"])]
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(evaluate_question, questions * repeats))
+
+    print(f"\n{len(questions)} questions x {repeats} run(s)")
+    print(f"Correct answers:  {rate(results)}")
+    print(f"Right page found: {rate(results, 'page_found')}")
+    print(f"Right company:    {rate(results, 'company_ok')}")
+    print("\nBy set:")
+    print_groups(results, "set")
+    print("\nBy category:")
+    print_groups(results, "category")
+
+    print("\nMissed at least once:")
+    hidden = 0
+    for i, item in enumerate(questions):
+        runs = results[i::len(questions)]
+        failed = [r for r in runs if not r["passed"]]
+        if failed and item["set"] == "holdout" and only_set != "holdout":
+            hidden += 1  # seeing these would tempt us to tune for them
+        elif failed:
+            # PAGE NOT FOUND = search problem. "page found" usually means a reading problem,
+            # but the search may have returned a different table from the same page.
+            page = {True: "page found", False: "PAGE NOT FOUND", None: "-"}[failed[0]["page_found"]]
+            print(f"  {len(runs) - len(failed)}/{len(runs)} [{item['set']}] {item['question']} ({page})")
+            print(f"       expected {item['expected_answer']} | got: {failed[0]['answer'][:160]!r}")
+
+    if hidden:
+        print(f"  (+ {hidden} holdout questions, details hidden; use --set holdout to see them)")
+
+    output = {
+        "score": 100 * sum(r["passed"] for r in results) / len(results),
+        "correct": sum(r["passed"] for r in results),
+        "total": len(results),
+        "repeats": repeats,
+        "results": results,
+    }
+    output_path = f"eval/evaluation_results_graph_{datetime.now():%Y%m%d_%H%M%S}.json"
+    with open(output_path, "w", encoding="utf-8") as f:
+        json.dump(output, f, indent=2, ensure_ascii=False)
     print(f"\nFull results saved to {output_path}")
     return output
 
 
 if __name__ == "__main__":
-    run_evaluation("eval/ground_truth.json")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--repeats", type=int, default=1)
+    parser.add_argument("--set", choices=["original", "tune", "holdout"])
+    args = parser.parse_args()
+    run_evaluation("eval/ground_truth.json", args.repeats, args.set)
