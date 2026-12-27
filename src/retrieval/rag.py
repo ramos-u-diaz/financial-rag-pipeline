@@ -4,7 +4,7 @@ from sentence_transformers import SentenceTransformer, CrossEncoder
 from pinecone import Pinecone
 from openai import OpenAI
 from langsmith.wrappers import wrap_openai
-from src.retrieval.hybrid_search import bm25_search, reciprocal_rank_fusion
+from src.retrieval.hybrid_search import add_table_context, bm25_search, reciprocal_rank_fusion
 
 load_dotenv()
 
@@ -53,7 +53,7 @@ def hybrid_retrieve(query, top_k=30, company=None):
     """
     vector_chunks = retrieve_relevant_chunks(query, top_k=top_k, company=company)
     bm25_chunks = bm25_search(query, top_k=top_k, company=company)
-    return reciprocal_rank_fusion(vector_chunks, bm25_chunks, k=60, top_k=top_k)
+    return add_table_context(reciprocal_rank_fusion(vector_chunks, bm25_chunks, k=60, top_k=top_k))
 
 
 def rerank_chunks(query, chunks, top_n=10, diversify=True, table_slots=5, prose_slots=5):
@@ -105,8 +105,9 @@ def build_prompt(query, chunks):
     """
     context_pieces = []
     for i, chunk in enumerate(chunks):
+        about = f"[About this table: {chunk['context']}]\n" if chunk.get("context") else ""
         context_pieces.append(
-            f"[Source {i+1}: {chunk['source']}, Page {chunk['page_number']}]\n{chunk['text']}"
+            f"[Source {i+1}: {chunk['source']}, Page {chunk['page_number']}]\n{about}{chunk['text']}"
         )
     context = "\n\n".join(context_pieces)
 
@@ -124,6 +125,10 @@ A "combined ratio" below 100% means the insurer is profitable on underwriting.
 Answer the question based ONLY on the context provided below.
 If the answer is not in the context, say "I don't have enough information in the provided documents to answer that."
 Always cite which document and page number your answer comes from.
+Choosing between similar figures: a filing often reports the same metric at several levels (whole company, a group of segments, one segment, one product line).
+- If the question names only the company, answer with the figure that covers the most of the company, and say what it covers.
+- If the question names a segment or product, use the figure for exactly that.
+- A "Total" row only totals its own table. Check the table's heading and description to see what it covers.
 Be concise and precise — this is a financial analysis tool, not a conversation.
 
 Context:

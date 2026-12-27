@@ -33,6 +33,14 @@ def _load_corpus():
     print(f"[hybrid_search] BM25 index built over {len(_chunks)} chunks")
 
 
+def add_table_context(chunks):
+    """Attaches the notes written by label_tables.py. Chunk IDs are positions in the chunk file."""
+    _load_corpus()
+    for chunk in chunks:
+        chunk["context"] = _chunks[int(chunk["id"].split("_")[1])].get("context")
+    return chunks
+
+
 def bm25_search(query, top_k=15, company=None):
     _load_corpus()
     scores = _bm25.get_scores(_tokenize(query))

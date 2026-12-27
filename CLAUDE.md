@@ -12,6 +12,8 @@ system is fully built out.
 - src/agents/graph.py: active LangGraph pipeline
 - src/retrieval/rag.py: hybrid_retrieve, rerank_chunks, build_prompt
 - src/retrieval/hybrid_search.py: BM25 + RRF (k=60)
+- src/ingestion/label_tables.py: adds an AI-written "context" note to table chunks (~$0.20 for all; re-run after
+  ingest.py). Shown to the answering model only, not embedded or searched
 - src/ingestion/ingest.py, src/embeddings/embed.py (embed.py wipes and reloads the whole Pinecone index).
   Chunk IDs are positions in all_10K_chunks.json, so the file and Pinecone must be updated together
 - eval/evaluate.py (imports ask() from graph.py), eval/ground_truth.json (55 Qs)
@@ -36,16 +38,16 @@ comparisons: extract_query -> research_company (one parallel Send per company) -
 ## Eval: 55 questions (13 original, 21 tune, 21 holdout)
 Baseline 2026-12-25, 3 runs each: 79% correct (original 92%, tune 73%, holdout 76%); right page retrieved 81%.
 After LLM query rewriting 2026-12-26: 90% (original 92%, tune 94%, holdout 86%); right page 95%.
+After table labels + "which figure to prefer" rule 2026-12-26: 93% (original 100%, tune 97%, holdout 86%, no change).
+- Weakest category is comparisons (58%); add new comparison questions to "tune" rather than reading holdout misses
+- For test runs set LANGSMITH_TRACING=false so evals do not use up the trace quota
 - Tried and rejected: dropping the year from search_query; reranking with the user's original question;
   asking for abbreviations in search_query ("... (R&D)")
 - Search is not the bottleneck: for all 29 single-figure original/tune questions, a chunk with the answer reaches the
   model. Vector search alone ranks some long tables low (total assets 36th), but BM25 and reranking recover them
 Run `python eval/evaluate.py --repeats 3`. Improve using "tune" misses only; check "holdout" at the end.
 Answers were verified against the PDFs with PyMuPDF, not against our own chunks.
-- Main remaining miss: similar figures, e.g. Allstate 84.9 (Allstate Protection) vs 85.2 (consolidated)
-- Q12 open, real miss: answers 63.5 (p44 table), expected consolidated 63.8 (p40)
-- Q4 flaky: same chunks, but sometimes answers Products margin (36.8) instead of total (46.9)
-- Q10 is a weak test: passes if the answer mentions "Progressive" at all
+- Allstate combined ratio still flips between 84.9 (Allstate Protection) and 85.2 (all Property-Liability)
 - state["year"] is extracted but never used in retrieval or prompts, so questions without a year can
   get an older year's figure
 - Q6 root cause was reranker under-scoring, not RRF
@@ -55,7 +57,7 @@ Answers were verified against the PDFs with PyMuPDF, not against our own chunks.
    multi-company comparisons (fan-out), API + chat page + Docker running locally
 2. AWS deployment predates the agent (current status not checked). Before redeploying: API needs ~750 MB RAM, and chat history is
    in memory (lost on restart, not shared between copies), so it needs a database checkpointer
-3. Next: retrieval tuning (query rewriting and HTML cleanup done): similar figures, table chunk context,
+3. Next: retrieval tuning (query rewriting, HTML cleanup, table labels done): comparisons,
    embedding model, Auto-Merging Retriever (LlamaIndex)
 4. README and resume polish
 Optional: MCP, ChromaDB
