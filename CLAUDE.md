@@ -23,7 +23,7 @@ system is fully built out.
 
 ## Current graph
 contextualize (history -> standalone question) -> extract_query (tool calling + Pydantic, retry loop) -> clarify | detect_ambiguity
--> rewrite -> retrieve -> guardrail -> aggregator -> route -> generate_{table,prose,mixed}
+-> rewrite (uses the search_query written by extract_query) -> retrieve -> guardrail -> aggregator -> route -> generate_{table,prose,mixed}
 comparisons: extract_query -> research_company (one parallel Send per company) -> compare
 -> record_turn (saves the answer to messages)
 - ask(..., thread_id=X) shares history via an in-memory checkpointer; no thread_id = standalone
@@ -34,15 +34,14 @@ comparisons: extract_query -> research_company (one parallel Send per company) -
 
 ## Eval: 55 questions (13 original, 21 tune, 21 holdout)
 Baseline 2026-12-25, 3 runs each: 79% correct (original 92%, tune 73%, holdout 76%); right page retrieved 81%.
+After LLM query rewriting 2026-12-26: 90% (original 92%, tune 94%, holdout 86%); right page 95%.
+- Tried and rejected: dropping the year from search_query; reranking with the user's original question
 Run `python eval/evaluate.py --repeats 3`. Improve using "tune" misses only; check "holdout" at the end.
 Answers were verified against the PDFs with PyMuPDF, not against our own chunks.
-- Misses: questions that name or imply a company in passing ("people work at Progressive", "iPhone sales")
-  get a clarifying question; balance sheet totals (total assets) are not retrieved
+- Main remaining miss: similar figures, e.g. Allstate 84.9 (Allstate Protection) vs 85.2 (consolidated)
 - Q12 open, real miss: answers 63.5 (p44 table), expected consolidated 63.8 (p40)
 - Q4 flaky: same chunks, but sometimes answers Products margin (36.8) instead of total (46.9)
 - Q10 is a weak test: passes if the answer mentions "Progressive" at all
-- "R&D" fails: extraction returns metric_as_written "R&D spend", which is not in
-  the question, so the regex rewrite never swaps in the filing term. Fix with an LLM-written search query
 - state["year"] is extracted but never used in retrieval or prompts, so questions without a year can
   get an older year's figure
 - Q6 root cause was reranker under-scoring, not RRF
@@ -52,7 +51,7 @@ Answers were verified against the PDFs with PyMuPDF, not against our own chunks.
    multi-company comparisons (fan-out), API + chat page + Docker running locally
 2. AWS deployment predates the agent (current status not checked). Before redeploying: API needs ~750 MB RAM, and chat history is
    in memory (lost on restart, not shared between copies), so it needs a database checkpointer
-3. Next: retrieval tuning (eval expanded): LLM query rewrite, table chunk context,
+3. Next: retrieval tuning (query rewriting done): similar figures, table chunk context,
    embedding model, Auto-Merging Retriever (LlamaIndex)
 4. README and resume polish
 Optional: MCP, ChromaDB

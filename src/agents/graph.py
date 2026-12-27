@@ -39,7 +39,7 @@ class RAGState(TypedDict):
     company_override: Optional[str]  # set by the caller (e.g. a UI dropdown)
     company: Optional[str]           # worked out from the question
     year: Optional[int]              # NEW
-    metric_as_written: Optional[str]
+    search_query: Optional[str]      # what we search for, in 10-K wording
     metric: Optional[str]            # NEW
     validation_error: Optional[str]  # NEW
     retry_count: int                 # NEW
@@ -63,7 +63,7 @@ class FinancialQuerySchema(BaseModel):
     company: Literal["Apple", "Allstate", "Progressive", "multiple", "unspecified"]
     year: int
     metric: str
-    metric_as_written: str
+    search_query: str
     sub_questions: list[CompanyQuestion] = []
 
     @model_validator(mode="after")
@@ -103,7 +103,8 @@ EXTRACT_QUERY_SYSTEM_PROMPT = f"""You extract structured info from questions abo
 Available companies: Apple, Allstate, Progressive. No others exist.
 
 For the "company" field:
-- If exactly ONE of the three companies is named or clearly implied, return that company.
+- If exactly ONE of the three companies is named anywhere in the question, return that company, whatever the question is about.
+- A company's own products and brands count as naming it (e.g. iPad, App Store, or AirPods means Apple; National General means Allstate; Snapshot means Progressive).
 - If the question names or implies TWO OR MORE of the three companies (e.g. comparisons, "between X and Y"), return "multiple".
 - If the question compares or ranks companies without naming them (e.g. "which company had the highest..."), return "multiple" and cover all three.
 - Comparing two metrics or years of the SAME company is NOT "multiple"; return that company.
@@ -112,7 +113,15 @@ For the "company" field:
 For "year": if no year is given, use your best inference from context, or 0 if truly unknown.
 For "sub_questions": only when company is "multiple". Write one complete, standalone question per company that asks for that company's side of the comparison, keeping the same metric and year. If the user gave no year, write {MOST_RECENT_FILING_YEAR}. Otherwise return an empty list.
 Example: "Who had higher net income in 2025, Allstate or Progressive?" -> "What was Allstate's net income in 2025?" and "What was Progressive's net income in 2025?"
-For "metric": extract the core financial term being asked about (e.g. "net income", "R&D spend", "combined ratio").
+For "metric": extract what is being asked about (e.g. "net income", "combined ratio", "number of employees").
+For "search_query": write a short search phrase (not a question) to find the answer in the filing.
+- Use the wording a 10-K would use, and spell out abbreviations.
+- Keep every detail that narrows the answer, such as segment, product, region, or type of figure.
+- Include the year if the user gave one. Leave out company names, because the search is already limited to that company's filing.
+Examples:
+- "How much does Allstate owe its lenders?" -> "total debt outstanding"
+- "What did Apple pay out to shareholders in dividends in 2025?" -> "dividends and dividend equivalents declared 2025"
+- "What could hurt Progressive's business?" -> "risk factors that could adversely affect our business"
 """
 
 
@@ -180,7 +189,7 @@ EXTRACT_QUERY_TOOL = {
                     "description": "The company name if exactly one is referenced; 'multiple' if two+ are referenced (e.g. comparisons); 'unspecified' if none is named."
                     },
                 "year": {"type": "integer"},
-                "metric_as_written": {"type": "string", "description": "The metric phrase exactly as it appears in the user's question, e.g. 'R&D spend'."},
+                "search_query": {"type": "string", "description": "A short search phrase in 10-K wording, without company names."},
                 "metric": {"type": "string", "description": "The same metric in STANDARD 10-K reporting terminology, e.g. 'research and development expenses' not 'R&D spend', 'net income' not 'profit'."},
                 "sub_questions": {
                     "type": "array",
@@ -195,7 +204,7 @@ EXTRACT_QUERY_TOOL = {
                     },
                 },
             },
-            "required": ["company", "year", "metric", "metric_as_written", "sub_questions"],
+            "required": ["company", "year", "metric", "search_query", "sub_questions"],
         },
     },
 }
@@ -236,7 +245,7 @@ def extract_query_node(state: RAGState) -> RAGState:
         validated = FinancialQuerySchema(**args)
         state["company"] = manual_company or validated.company
         state["year"] = validated.year if validated.year else MOST_RECENT_FILING_YEAR
-        state["metric_as_written"] = validated.metric_as_written
+        state["search_query"] = validated.search_query
         state["metric"] = validated.metric
         state["sub_questions"] = [q.model_dump() for q in validated.sub_questions]
         state["validation_error"] = None
@@ -311,33 +320,13 @@ def detect_ambiguity_node(state: RAGState) -> RAGState:
 
 # ---- Node 2: Query rewrite ----
 
-def query_rewrite_node(state: RAGState) -> RAGState:
+def query_rewrite_node(state: RAGState) -> dict:
     """
-    Strips the company name from the query text used for retrieval, when a
-    company filter is already active — the filter already scopes retrieval,
-    so repeating the name in free text only dilutes the embedding vector.
-    state["original_query"] preserves natural phrasing for the LLM prompt.
+    Searches with the phrase the LLM wrote in extract_query_node, which uses
+    the filing's wording and leaves out the company (the filter covers that).
+    state["original_query"] keeps the user's own question for the answer step.
     """
-    state["original_query"] = state["query"]
-    query = state["query"]
-
-    if state["company"] in KNOWN_COMPANIES:
-        for name in KNOWN_COMPANIES:
-            query = re.sub(rf"\b{name}'?s?\b", "", query, flags=re.IGNORECASE)
-        query = re.sub(r"\s+", " ", query).strip()
-        query = re.sub(r"^\s*'s\b", "", query).strip()
-
-    # swap user's phrasing for filing-accurate terminology, if it was captured
-    if state.get("metric_as_written") and state.get("metric"):
-        query = re.sub(
-            re.escape(state["metric_as_written"]),
-            state["metric"],
-            query,
-            flags=re.IGNORECASE,
-        )
-
-    state["query"] = query
-    return state
+    return {"query": (state.get("search_query") or "").strip() or state["original_query"]}
 
 
 # ---- Node 3: Retrieve ----
@@ -733,7 +722,7 @@ def _new_turn(query, company=None):
         "company_override": company,
         "company": None,
         "year": None,
-        "metric_as_written": None,
+        "search_query": None,
         "metric": None,
         "validation_error": None,
         "retry_count": 0,
