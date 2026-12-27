@@ -16,7 +16,7 @@ system is fully built out.
   ingest.py). Shown to the answering model only, not embedded or searched
 - src/ingestion/ingest.py, src/embeddings/embed.py (embed.py wipes and reloads the whole Pinecone index).
   Chunk IDs are positions in all_10K_chunks.json, so the file and Pinecone must be updated together
-- eval/evaluate.py (imports ask() from graph.py), eval/ground_truth.json (55 Qs)
+- eval/evaluate.py (imports ask() from graph.py), eval/ground_truth.json (63 Qs)
 - eval/evaluate_conversations.py + conversations.json: multi-turn tests (optional arg = repeats)
 - chat.py: terminal chat for trying the agent by hand
 - src/api/main.py: FastAPI (POST /query with optional company, thread_id); streamlit_app.py: chat page
@@ -35,19 +35,22 @@ comparisons: extract_query -> research_company (one parallel Send per company) -
 - missing year defaults to MOST_RECENT_FILING_YEAR; ask(query, company=None) override optional
 - retrieval pool widens (30/20) when question is flagged ambiguous
 
-## Eval: 55 questions (13 original, 21 tune, 21 holdout)
+## Eval: 63 questions (13 original, 29 tune, 21 holdout)
 Baseline 2026-12-25, 3 runs each: 79% correct (original 92%, tune 73%, holdout 76%); right page retrieved 81%.
 After LLM query rewriting 2026-12-26: 90% (original 92%, tune 94%, holdout 86%); right page 95%.
 After table labels + "which figure to prefer" rule 2026-12-26: 93% (original 100%, tune 97%, holdout 86%, no change).
-- Weakest category is comparisons (58%); add new comparison questions to "tune" rather than reading holdout misses
+After adding 8 comparison questions 2026-12-27: 94% (original 100%, tune 94%, holdout 89%).
+- Holdout misses were read on 2026-12-27, so it is no longer a clean holdout. Write new holdout questions before tuning again
+- Allstate total assets is never found: the balance sheet table is 1,158 tokens with the answer at token 592, but the
+  embedding model reads 256. Ideas: longer-limit embedding model (e.g. BGE), split long tables repeating the
+  headers, make the context labels searchable (placed first)
 - For test runs set LANGSMITH_TRACING=false so evals do not use up the trace quota
 - Tried and rejected: dropping the year from search_query; reranking with the user's original question;
   asking for abbreviations in search_query ("... (R&D)")
-- Search is not the bottleneck: for all 29 single-figure original/tune questions, a chunk with the answer reaches the
-  model. Vector search alone ranks some long tables low (total assets 36th), but BM25 and reranking recover them
+- For most questions search is fine: BM25 and reranking recover long tables that vector search ranks low
 Run `python eval/evaluate.py --repeats 3`. Improve using "tune" misses only; check "holdout" at the end.
 Answers were verified against the PDFs with PyMuPDF, not against our own chunks.
-- Allstate combined ratio still flips between 84.9 (Allstate Protection) and 85.2 (all Property-Liability)
+- Allstate combined ratio (alone and in comparisons) still flips between 84.9 (Allstate Protection) and 85.2 (all Property-Liability)
 - state["year"] is extracted but never used in retrieval or prompts, so questions without a year can
   get an older year's figure
 - Q6 root cause was reranker under-scoring, not RRF
@@ -57,7 +60,7 @@ Answers were verified against the PDFs with PyMuPDF, not against our own chunks.
    multi-company comparisons (fan-out), API + chat page + Docker running locally
 2. AWS deployment predates the agent (current status not checked). Before redeploying: API needs ~750 MB RAM, and chat history is
    in memory (lost on restart, not shared between copies), so it needs a database checkpointer
-3. Next: retrieval tuning (query rewriting, HTML cleanup, table labels done): comparisons,
-   embedding model, Auto-Merging Retriever (LlamaIndex)
-4. README and resume polish
+3. Retrieval tuning, first round done: query rewriting, HTML cleanup, table labels
+4. Next: README and resume polish (README still describes the April version)
+5. Possible second round: long tables (see Eval notes), Auto-Merging Retriever (LlamaIndex)
 Optional: MCP, ChromaDB

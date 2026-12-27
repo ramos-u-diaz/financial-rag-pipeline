@@ -464,5 +464,69 @@
         "expected_answer": "don't have enough information|do not have enough information|clarif",
         "expected_company": null,
         "pages": {}
+    },
+    {
+        "category": "comparison",
+        "set": "tune",
+        "question": "Compare shareholders' equity for Apple, Allstate, and Progressive at the end of 2025.",
+        "expected_answer": ["73,733", "30,610|30,589", "30,323"],
+        "expected_company": "multiple",
+        "pages": {"Apple": [34, 35], "Allstate": [70, 91, 92, 182], "Progressive": [39, 77, 78, 149]}
+    },
+    {
+        "category": "comparison",
+        "set": "tune",
+        "question": "Which insurer had more debt at the end of 2025, Allstate or Progressive?",
+        "expected_answer": ["7,490", "6,897"],
+        "expected_company": "multiple",
+        "pages": {"Allstate": [70, 91, 126, 146, 182], "Progressive": [39, 77, 91, 96, 149]}
+    },
+    {
+        "category": "comparison",
+        "set": "tune",
+        "question": "Who had higher catastrophe losses in 2025, Allstate or Progressive?",
+        "expected_answer": ["4,959|4.96 billion", "1,478|1.48 billion"],
+        "expected_company": "multiple",
+        "pages": {"Allstate": [40, 41, 45, 108], "Progressive": [113, 132]}
+    },
+    {
+        "category": "comparison",
+        "set": "tune",
+        "question": "Compare Allstate's and Progressive's net income in 2024.",
+        "expected_answer": ["4,599|4,667|4,550|4.55 billion", "8,480"],
+        "expected_company": "multiple",
+        "pages": {"Allstate": [52, 89, 90, 92, 93, 103, 106, 181, 183], "Progressive": [38, 40, 76, 78, 79, 149]}
+    },
+    {
+        "category": "comparison",
+        "set": "tune",
+        "question": "Which of the three companies generated the most cash from operations in 2025?",
+        "expected_answer": ["111,482", "10,110", "17,548"],
+        "expected_company": "multiple",
+        "pages": {"Apple": [36], "Allstate": [93], "Progressive": [79]}
+    },
+    {
+        "category": "comparison",
+        "set": "tune",
+        "question": "Compare net investment income for Allstate and Progressive in 2025.",
+        "expected_answer": ["3,449|3.45 billion", "3,549|3,583"],
+        "expected_company": "multiple",
+        "pages": {"Allstate": [38, 66, 89, 111, 185], "Progressive": [42, 76, 90, 114]}
+    },
+    {
+        "category": "comparison",
+        "set": "tune",
+        "question": "Which accounting firms audit Apple, Allstate, and Progressive?",
+        "expected_answer": ["Ernst", "Deloitte", "PricewaterhouseCoopers"],
+        "expected_company": "multiple",
+        "pages": {"Apple": [53, 54, 57], "Allstate": [88, 171], "Progressive": [121, 122]}
+    },
+    {
+        "category": "comparison",
+        "set": "tune",
+        "question": "Which insurer had the lower expense ratio in 2025, Allstate or Progressive?",
+        "expected_answer": ["21.4", "21.5"],
+        "expected_company": "multiple",
+        "pages": {"Allstate": [40, 44, 47], "Progressive": [131]}
     }
 ]
