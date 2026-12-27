@@ -43,8 +43,10 @@ def setup_pinecone_index(pc, index_name):
 
     # Wipe existing vectors before re-uploading — avoids stale leftovers
     # from previous ingestion runs with different chunk counts
-    print("Clearing existing vectors from index...")
-    index.delete(delete_all=True)
+    # (a brand-new index has nothing to delete, and Pinecone returns an error if you try)
+    if index.describe_index_stats().total_vector_count > 0:
+        print("Clearing existing vectors from index...")
+        index.delete(delete_all=True)
 
     return index
 
