@@ -3,6 +3,7 @@ import os
 import json
 import boto3
 import re
+import html
 from collections import Counter
 #import tempfile
 import nltk
@@ -89,6 +90,9 @@ def clean_markdown_artifacts(text):
     if not text:
         return ""
     
+    # 0. Decode HTML codes LlamaParse leaves behind (e.g., 'R&#x26;D' -> 'R&D')
+    text = html.unescape(text)
+
     # 1. FIX THE ESCAPED PIPES (Crucial for Markdown tables!)
     # Handles both escaped pipes '\|' and literal '\\|' strings
     text = text.replace(r'\|', '|').replace(r'\\|', '|')

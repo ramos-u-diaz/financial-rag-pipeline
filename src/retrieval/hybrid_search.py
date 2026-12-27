@@ -14,11 +14,12 @@ _bm25 = None
 def _tokenize(text):
     """
     Lowercase + strip commas inside numbers so '$34,550' and '34550' tokenize
-    the same way. Keeps $ and % attached since they carry meaning in financial text.
+    the same way. Keeps $ and % attached since they carry meaning in financial text,
+    and keeps 'R&D' or 'S&P' as one word.
     """
     text = text.lower()
     text = re.sub(r'(?<=\d),(?=\d)', '', text)  # 34,550 -> 34550
-    return re.findall(r'[a-z0-9$%.]+', text)
+    return re.findall(r'[a-z0-9$%.]+(?:&[a-z0-9$%.]+)*', text)
 
 
 def _load_corpus():
